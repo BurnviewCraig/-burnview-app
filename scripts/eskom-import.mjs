@@ -125,6 +125,20 @@ function matchLine(lines, re) {
   return null;
 }
 
+// Sums every line's captured amount rather than just the first — used for
+// the itemized "Energy Charge" lines, which a demand-tariff bill can print
+// more than once (e.g. separate "High Season Standard/Off Peak Energy
+// Charge" lines), and a rebilled/cancelled bill can print as matching
+// positive and negative pairs that must all be netted together.
+function sumMatches(lines, re) {
+  let total = 0, any = false;
+  for (const line of lines) {
+    const m = line.match(re);
+    if (m) { total += num(m[1]) ?? 0; any = true; }
+  }
+  return any ? total : null;
+}
+
 // pdfjs sometimes inserts a stray space mid-word for certain templates —
 // observed on real bills as "ACCOUNT M ONTH" and "CURRENT DUE DAT E" (wide
 // letter-spacing in that particular form gets read as a word break). A
@@ -183,6 +197,29 @@ function parseBill(lines, fileName) {
   const periodStart = periodA ? periodA[1] : periodB ? `${periodB[1]}-${periodB[2]}-${periodB[3]}` : null;
   const periodEnd = periodA ? periodA[2] : periodB ? `${periodB[4]}-${periodB[5]}-${periodB[6]}` : null;
 
+  // The itemized breakdown (just above "TOTAL CHARGES") lists each charge
+  // type on its own line, e.g. "Energy Charge 16,559 kWh @ R2.2493 /kWh R
+  // 37,246.16" or, for a demand tariff, separate "High Season Standard/Off
+  // Peak Energy Charge" lines — these are the only lines that represent the
+  // actual per-kWh commodity cost. Everything else itemized (admin,
+  // network capacity/demand, ancillary, generation capacity, service
+  // charge) is infrastructure cost that doesn't scale with power used.
+  // "Reactive energy Charge" is excluded — it's a poor-power-factor
+  // penalty, not energy consumed, so it falls into the "other" bucket too.
+  //
+  // A demand-tariff (Ruraflex) bill ALSO reprints the same per-type charges,
+  // abbreviated, in an earlier "ACCOUNT TRANSACTION SUMMARY" block (e.g.
+  // "ENERGY CHARGE (STD)") before the itemized section restates them in
+  // full ("High Season Standard Energy Charge") — summing the whole
+  // document would double-count those bills. The itemized section always
+  // starts at the first "PREMISE ID NUMBER" line, so only sum from there.
+  const premiseIdx = lines.findIndex((l) => /PREMISE ID NUMBER/i.test(l));
+  const itemizedLines = premiseIdx === -1 ? lines : lines.slice(premiseIdx);
+  const energyCharge = sumMatches(
+    itemizedLines.filter((l) => !/reactive/i.test(l)),
+    labelRe("ENERGY", "\\s+CHARGE\\b.*\\sR\\s+(-?[\\d,]+\\.\\d{2})\\s*$", "i")
+  );
+
   const kwhOffPeak = num(matchLine(lines, labelRe("ENERGY CONSUMPTION OFF PEAK", "\\s*kWH?\\s+([\\d,.]+)", "i"))?.[1]);
   const kwhStandard = num(matchLine(lines, labelRe("ENERGY CONSUMPTION STD", "\\s*kWh?\\s+([\\d,.]+)", "i"))?.[1]);
   const kwhPeak = num(matchLine(lines, new RegExp("^" + fuzzy("ENERGY CONSUMPTION PEAK") + "\\s*kWh?\\s+([\\d,.]+)", "i"))?.[1]);
@@ -192,7 +229,7 @@ function parseBill(lines, fileName) {
 
   return {
     accountNo, invoiceNo, billingDate, dueDate, accountMonth, tariffName,
-    periodStart, periodEnd, totalAmountDue, chargesExclVat, vat,
+    periodStart, periodEnd, totalAmountDue, chargesExclVat, energyCharge, vat,
     kwhTotal: kwhAll ?? kwhFlat, kwhPeak, kwhStandard, kwhOffPeak, demandKva,
   };
 }
@@ -242,7 +279,8 @@ async function main() {
         periodEnd: bill.periodEnd ? new Date(bill.periodEnd) : null,
         tariffName: bill.tariffName,
         kwhTotal: bill.kwhTotal, kwhPeak: bill.kwhPeak, kwhStandard: bill.kwhStandard, kwhOffPeak: bill.kwhOffPeak,
-        demandKva: bill.demandKva, chargesExclVat: bill.chargesExclVat, vat: bill.vat, totalAmountDue: bill.totalAmountDue,
+        demandKva: bill.demandKva, chargesExclVat: bill.chargesExclVat, energyCharge: bill.energyCharge,
+        vat: bill.vat, totalAmountDue: bill.totalAmountDue,
         sourceFile: fileName,
       },
       create: {
@@ -252,7 +290,8 @@ async function main() {
         periodEnd: bill.periodEnd ? new Date(bill.periodEnd) : null,
         tariffName: bill.tariffName,
         kwhTotal: bill.kwhTotal, kwhPeak: bill.kwhPeak, kwhStandard: bill.kwhStandard, kwhOffPeak: bill.kwhOffPeak,
-        demandKva: bill.demandKva, chargesExclVat: bill.chargesExclVat, vat: bill.vat, totalAmountDue: bill.totalAmountDue,
+        demandKva: bill.demandKva, chargesExclVat: bill.chargesExclVat, energyCharge: bill.energyCharge,
+        vat: bill.vat, totalAmountDue: bill.totalAmountDue,
         sourceFile: fileName,
       },
     });

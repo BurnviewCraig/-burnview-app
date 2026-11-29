@@ -10,13 +10,13 @@ export async function GET() {
 
 export async function POST(req: Request) {
   const body = await req.json();
-  const { name, unit }: { name: string; unit?: string } = body;
+  const { name, unit, costPerUnit }: { name: string; unit?: string; costPerUnit?: number } = body;
   if (!name?.trim()) {
     return NextResponse.json({ error: "Name is required" }, { status: 400 });
   }
   try {
     const type = await prisma.chemicalType.create({
-      data: { name: name.trim(), unit: unit?.trim() || "L/ha" },
+      data: { name: name.trim(), unit: unit?.trim() || "L/ha", costPerUnit: Number(costPerUnit) || 0 },
     });
     return NextResponse.json({ type });
   } catch {

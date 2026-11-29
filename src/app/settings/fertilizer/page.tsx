@@ -9,7 +9,7 @@ import type { FertilizerType } from "@/lib/types";
 export default function FertilizerSettingsPage() {
   const { data, loading, refetch } = useApi<{ types: FertilizerType[] }>("/api/fertilizer-types");
   const types = data?.types ?? [];
-  const [editing, setEditing] = useState<Record<string, { N: string; P: string; K: string; S: string }>>({});
+  const [editing, setEditing] = useState<Record<string, { N: string; P: string; K: string; S: string; cost: string }>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
   const [adding, setAdding] = useState(false);
@@ -37,7 +37,7 @@ export default function FertilizerSettingsPage() {
   const startEdit = (t: FertilizerType) => {
     setEditing((prev) => ({
       ...prev,
-      [t.id]: { N: String(t.nitrogenPct), P: String(t.phosphorusPct), K: String(t.potassiumPct), S: String(t.sulfurPct) },
+      [t.id]: { N: String(t.nitrogenPct), P: String(t.phosphorusPct), K: String(t.potassiumPct), S: String(t.sulfurPct), cost: String(t.costPerKg) },
     }));
   };
 
@@ -53,6 +53,7 @@ export default function FertilizerSettingsPage() {
         phosphorusPct: Number(vals.P),
         potassiumPct: Number(vals.K),
         sulfurPct: Number(vals.S),
+        costPerKg: Number(vals.cost),
       }),
     });
     setSavingId(null);
@@ -108,13 +109,20 @@ export default function FertilizerSettingsPage() {
                     <label>K %<input className="field-input small" type="number" value={edit.K} onChange={(e) => setEditing((p) => ({ ...p, [t.id]: { ...p[t.id], K: e.target.value } }))} /></label>
                     <label>S %<input className="field-input small" type="number" value={edit.S} onChange={(e) => setEditing((p) => ({ ...p, [t.id]: { ...p[t.id], S: e.target.value } }))} /></label>
                   </div>
-                  <button className="save-btn small" onClick={() => handleSave(t)} disabled={savingId === t.id}>
+                  <label className="field" style={{ marginTop: 8, maxWidth: 160 }}>
+                    <span className="field-label">Cost (R per kg)</span>
+                    <input className="field-input small" type="number" value={edit.cost} onChange={(e) => setEditing((p) => ({ ...p, [t.id]: { ...p[t.id], cost: e.target.value } }))} />
+                  </label>
+                  <button className="save-btn small" onClick={() => handleSave(t)} disabled={savingId === t.id} style={{ marginTop: 8 }}>
                     {savingId === t.id ? "Saving…" : "Save"}
                   </button>
                 </>
               ) : (
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span className="mr-sub">N {t.nitrogenPct}% · P {t.phosphorusPct}% · K {t.potassiumPct}% · S {t.sulfurPct}%</span>
+                  <span className="mr-sub">
+                    N {t.nitrogenPct}% · P {t.phosphorusPct}% · K {t.potassiumPct}% · S {t.sulfurPct}%
+                    {t.costPerKg > 0 ? ` · R${t.costPerKg}/kg` : ""}
+                  </span>
                   <button className="link-btn" onClick={() => startEdit(t)}>Edit</button>
                 </div>
               )}

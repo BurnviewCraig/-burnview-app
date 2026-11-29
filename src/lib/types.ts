@@ -170,6 +170,7 @@ export type FertilizerType = {
   phosphorusPct: number;
   potassiumPct: number;
   sulfurPct: number;
+  costPerKg: number;
   isPlaceholder: boolean;
 };
 
@@ -177,6 +178,7 @@ export type ChemicalType = {
   id: string;
   name: string;
   unit: string;
+  costPerUnit: number;
 };
 
 export type SeedVariety = {
@@ -533,6 +535,7 @@ export type ElectricityBill = {
   kwhOffPeak: number | null;
   demandKva: number | null;
   chargesExclVat: number | null;
+  energyCharge: number | null;
   vat: number | null;
   totalAmountDue: number | null;
 };

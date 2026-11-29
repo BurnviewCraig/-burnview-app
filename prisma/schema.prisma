@@ -430,14 +430,16 @@ model FertilizerType {
   phosphorusPct Float   @default(0)
   potassiumPct  Float   @default(0)
   sulfurPct     Float   @default(0)
+  costPerKg     Float   @default(0) // Rand per kg of product — rate (kg/ha) x field size x this = cost
   isPlaceholder Boolean @default(true) // true until real bag/spec-sheet numbers are entered
 }
 
 model ChemicalType {
-  id        String   @id @default(cuid())
-  name      String   @unique
-  unit      String   @default("L/ha")
-  createdAt DateTime @default(now())
+  id         String   @id @default(cuid())
+  name       String   @unique
+  unit       String   @default("L/ha")
+  costPerUnit Float   @default(0) // Rand per base unit of `unit` (e.g. R/L if unit is "L/ha")
+  createdAt  DateTime @default(now())
 }
 
 // The activity options offered on a diesel log entry — editable in Settings
@@ -1106,6 +1108,8 @@ model ElectricityBill {
   kwhOffPeak     Float?
   demandKva      Float?
   chargesExclVat Float?
+  energyCharge   Float? // the itemized "Energy Charge" line(s) only — the pure per-kWh commodity cost.
+  // chargesExclVat - energyCharge = admin/network/ancillary/capacity/service charges not tied to power use.
   vat            Float?
   totalAmountDue Float?
   sourceFile     String?

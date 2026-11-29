@@ -10,12 +10,13 @@ export async function GET() {
 
 export async function POST(req: Request) {
   const body = await req.json();
-  const { name, nitrogenPct, phosphorusPct, potassiumPct, sulfurPct } = body as {
+  const { name, nitrogenPct, phosphorusPct, potassiumPct, sulfurPct, costPerKg } = body as {
     name: string;
     nitrogenPct?: number;
     phosphorusPct?: number;
     potassiumPct?: number;
     sulfurPct?: number;
+    costPerKg?: number;
   };
   if (!name?.trim()) {
     return NextResponse.json({ error: "Name is required" }, { status: 400 });
@@ -29,6 +30,7 @@ export async function POST(req: Request) {
         phosphorusPct: Number(phosphorusPct) || 0,
         potassiumPct: Number(potassiumPct) || 0,
         sulfurPct: Number(sulfurPct) || 0,
+        costPerKg: Number(costPerKg) || 0,
         isPlaceholder: !hasNutrients,
       },
     });

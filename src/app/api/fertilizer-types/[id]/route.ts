@@ -4,11 +4,12 @@ import { prisma } from "@/lib/prisma";
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const body = await req.json();
-  const { nitrogenPct, phosphorusPct, potassiumPct, sulfurPct } = body as {
+  const { nitrogenPct, phosphorusPct, potassiumPct, sulfurPct, costPerKg } = body as {
     nitrogenPct: number;
     phosphorusPct: number;
     potassiumPct: number;
     sulfurPct: number;
+    costPerKg?: number;
   };
 
   const type = await prisma.fertilizerType.update({
@@ -18,6 +19,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       phosphorusPct: Number(phosphorusPct) || 0,
       potassiumPct: Number(potassiumPct) || 0,
       sulfurPct: Number(sulfurPct) || 0,
+      costPerKg: Number(costPerKg) || 0,
       isPlaceholder: false,
     },
   });

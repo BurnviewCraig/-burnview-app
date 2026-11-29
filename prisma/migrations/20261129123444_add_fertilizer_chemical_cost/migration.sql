@@ -1,0 +1,5 @@
+-- AlterTable
+ALTER TABLE "ChemicalType" ADD COLUMN     "costPerUnit" DOUBLE PRECISION NOT NULL DEFAULT 0;
+
+-- AlterTable
+ALTER TABLE "FertilizerType" ADD COLUMN     "costPerKg" DOUBLE PRECISION NOT NULL DEFAULT 0;

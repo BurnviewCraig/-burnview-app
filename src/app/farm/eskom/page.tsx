@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { X } from "lucide-react";
 import { Header } from "@/components/Header";
 import { Spinner } from "@/components/Spinner";
 import { AccessGate } from "@/components/AccessGate";
@@ -126,6 +127,28 @@ function EskomPageInner() {
       }));
   }, [meters, selectedIds, billsByMeter, compareMetric]);
 
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [detailRange, setDetailRange] = useState<Range>("1y");
+  const detailMeter = meters.find((m) => m.id === detailId) ?? null;
+  const detailBills = useMemo(
+    () => (detailId ? (billsByMeter.get(detailId) ?? []).slice().sort((a, b) => usageMonth(a).localeCompare(usageMonth(b))) : []),
+    [detailId, billsByMeter]
+  );
+  const detailRandPoints = useMemo<TrendPoint[]>(
+    () => detailBills.filter((b) => b.totalAmountDue != null).map((b) => ({ date: `${usageMonth(b)}-01`, value: Math.round(b.totalAmountDue!) })),
+    [detailBills]
+  );
+  const detailKwhPoints = useMemo<TrendPoint[]>(
+    () => detailBills.filter((b) => b.kwhTotal != null).map((b) => ({ date: `${usageMonth(b)}-01`, value: Math.round(b.kwhTotal!) })),
+    [detailBills]
+  );
+  const detailOtherPoints = useMemo<TrendPoint[]>(
+    () => detailBills
+      .filter((b) => b.chargesExclVat != null && b.energyCharge != null)
+      .map((b) => ({ date: `${usageMonth(b)}-01`, value: Math.round(b.chargesExclVat! - b.energyCharge!) })),
+    [detailBills]
+  );
+
   const [editing, setEditing] = useState<Record<string, { name: string; farmId: string }>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
   const startEdit = (m: ElectricityMeter) => setEditing((prev) => ({ ...prev, [m.id]: { name: m.name, farmId: m.farmId ?? "" } }));
@@ -196,6 +219,20 @@ function EskomPageInner() {
           />
         </div>
 
+        {detailMeter && (
+          <div className="wedge-info-box" style={{ margin: "14px 18px 0", padding: 14, display: "block" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+              <span style={{ fontWeight: 700 }}>{detailMeter.name}</span>
+              <X size={18} className="close" onClick={() => setDetailId(null)} />
+            </div>
+            <TrendChart points={detailRandPoints} range={detailRange} onRangeChange={setDetailRange} ranges={NUTRIENT_RANGES} unit=" ZAR" yLabel="Total spend" title="Total Rand spent" />
+            <div style={{ height: 10 }} />
+            <TrendChart points={detailKwhPoints} range={detailRange} onRangeChange={setDetailRange} ranges={NUTRIENT_RANGES} unit=" kWh" yLabel="kWh used" title="kWh used" />
+            <div style={{ height: 10 }} />
+            <TrendChart points={detailOtherPoints} range={detailRange} onRangeChange={setDetailRange} ranges={NUTRIENT_RANGES} unit=" ZAR" yLabel="Non-usage charges" title="Account charges — admin, network & ancillary (not tied to power use)" />
+          </div>
+        )}
+
         <p className="field-label" style={{ padding: "16px 18px 0" }}>Meters</p>
         {farmGroups.map((g) => (
           <div key={g.id}>
@@ -229,7 +266,7 @@ function EskomPageInner() {
                     ) : (
                       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                         <input type="checkbox" checked={selectedIds.has(m.id)} onChange={() => toggleSelected(m.id)} />
-                        <div style={{ flex: 1, minWidth: 0 }} onClick={() => startEdit(m)}>
+                        <div style={{ flex: 1, minWidth: 0, cursor: "pointer" }} onClick={() => setDetailId(m.id)}>
                           <div className="settings-row-title">{m.name}</div>
                           <span className="mr-sub">
                             {m.accountNo}
