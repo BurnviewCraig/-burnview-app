@@ -115,8 +115,9 @@ model Pivot {
   hoursAt100Pct Float?
   sortOrder     Int      @default(0)
 
-  farm Farm            @relation(fields: [farmId], references: [id], onDelete: Cascade)
-  runs IrrigationRun[]
+  farm    Farm              @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  runs    IrrigationRun[]
+  devices TelemetryDevice[]
 }
 
 // One scheduled start of a pivot — a pivot due to run twice in a week just
@@ -896,8 +897,15 @@ model TelemetryDevice {
   // distorts history, it just changes how it's read from here on.
   calibrationOffset Float @default(0)
   calibrationScale  Float @default(1)
+  // Which physical pivot this device belongs to, if any — lets the
+  // dashboard group every sensor/pump that lives on the same pivot (tower
+  // sensor, pump house pressure, pump start/stop) into one consolidated
+  // card instead of a separate tile per device. Null for devices that
+  // aren't part of a pivot at all (e.g. a stock tank sensor).
+  pivotId String?
 
   farm     Farm               @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  pivot    Pivot?             @relation(fields: [pivotId], references: [id])
   readings TelemetryReading[]
   pump     Pump?
   triggers PumpTrigger[]
