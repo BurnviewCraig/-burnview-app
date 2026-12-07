@@ -41,9 +41,12 @@ export default function HomePage() {
 
   // Stock tank levels — the ones that matter most day to day — shown right
   // on the home screen, not just inside Irrigation, so they're visible
-  // whatever else you opened the app to do.
+  // whatever else you opened the app to do. Excludes anything tagged to a
+  // pivot (e.g. a tower/center-box pressure sensor) even though it shares
+  // the same TANK_SENSOR kind (level/pressure only, no control output) —
+  // those belong to a pivot card inside Irrigation, not the home preview.
   const { data: telemetryData } = useApi<{ devices: TelemetryDevice[] }>("/api/telemetry-devices");
-  const stockTanks = (telemetryData?.devices ?? []).filter((d) => d.kind === "TANK_SENSOR");
+  const stockTanks = (telemetryData?.devices ?? []).filter((d) => d.kind === "TANK_SENSOR" && !d.pivotId);
 
   return (
     <div className="screen home">
