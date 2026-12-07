@@ -932,20 +932,33 @@ model TelemetryReading {
 // CONFIRMED state from that input, not just "a start command was sent" —
 // the dashboard should show reality, not intent.
 model Pump {
-  id           String    @id @default(cuid())
+  id           String           @id @default(cuid())
   farmId       String
-  deviceId     String    @unique
+  deviceId     String           @unique
   name         String
-  running      Boolean   @default(false)
+  running      Boolean          @default(false)
   lastStatusAt DateTime?
-  sortOrder    Int       @default(0)
-  createdAt    DateTime  @default(now())
+  sortOrder    Int              @default(0)
+  createdAt    DateTime         @default(now())
+  // How the worker's Ruraflex automation (if any) is allowed to run this
+  // pump: ALL_HOURS ignores the tariff entirely (start now, stop whenever
+  // the pivot stops itself); GREEN_ORANGE/GREEN_ONLY only let the worker
+  // start it during those tariff colours, and stop it early if a cheaper
+  // window ends before the pivot finishes on its own. Doesn't affect manual
+  // Start/Stop taps or PumpSchedule/PumpTrigger, which act independently.
+  ruraflexMode PumpRuraflexMode @default(ALL_HOURS)
 
   farm      Farm            @relation(fields: [farmId], references: [id], onDelete: Cascade)
   device    TelemetryDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
   commands  PumpCommand[]
   triggers  PumpTrigger[]
   schedules PumpSchedule[]
+}
+
+enum PumpRuraflexMode {
+  ALL_HOURS
+  GREEN_ORANGE
+  GREEN_ONLY
 }
 
 enum PumpCommandAction {
@@ -957,6 +970,7 @@ enum PumpCommandSource {
   MANUAL
   TRIGGER
   SCHEDULE
+  RURAFLEX
 }
 
 enum PumpCommandStatus {
@@ -1023,15 +1037,20 @@ model PumpTrigger {
   device TelemetryDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
 }
 
-// A preset on/off time window for a pump — toggled as a whole via `enabled`
-// (the dashboard's "scheduling" button) rather than deleted/recreated each
-// time it's needed. daysOfWeek uses 0=Sunday..6=Saturday (JS Date#getDay).
+// A preset start time (and optional stop time) for a pump — toggled as a
+// whole via `enabled` (the dashboard's "scheduling" button) rather than
+// deleted/recreated each time it's needed. daysOfWeek uses 0=Sunday..6=Saturday
+// (JS Date#getDay). endTime is null for a pivot that stops itself once it
+// hits its own end-of-travel switch (run-confirmation going false already
+// flips Pump.running — see maybeUpdateRunConfirmation in the worker — so no
+// forced stop is needed or wanted); it's only set for equipment that has to
+// be told to stop, like a tank-filling booster pump with no natural end.
 model PumpSchedule {
   id         String   @id @default(cuid())
   pumpId     String
   name       String
   startTime  String // "HH:MM", farm-local time
-  endTime    String
+  endTime    String?
   daysOfWeek Int[]
   enabled    Boolean  @default(false)
   sortOrder  Int      @default(0)

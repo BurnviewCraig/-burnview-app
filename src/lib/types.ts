@@ -425,6 +425,8 @@ export type TelemetryReading = {
   recordedAt: string;
 };
 
+export type PumpRuraflexMode = "ALL_HOURS" | "GREEN_ORANGE" | "GREEN_ONLY";
+
 export type Pump = {
   id: string;
   farmId: string;
@@ -433,6 +435,7 @@ export type Pump = {
   running: boolean;
   lastStatusAt: string | null;
   sortOrder: number;
+  ruraflexMode: PumpRuraflexMode;
 };
 
 export type TelemetryDevice = {
@@ -454,7 +457,7 @@ export type TelemetryDevice = {
 };
 
 export type PumpCommandAction = "START" | "STOP";
-export type PumpCommandSource = "MANUAL" | "TRIGGER" | "SCHEDULE";
+export type PumpCommandSource = "MANUAL" | "TRIGGER" | "SCHEDULE" | "RURAFLEX";
 export type PumpCommandStatus = "PENDING" | "SENT" | "CONFIRMED" | "FAILED";
 
 export type PumpCommand = {
@@ -491,7 +494,7 @@ export type PumpSchedule = {
   pumpId: string;
   name: string;
   startTime: string;
-  endTime: string;
+  endTime: string | null;
   daysOfWeek: number[];
   enabled: boolean;
   sortOrder: number;

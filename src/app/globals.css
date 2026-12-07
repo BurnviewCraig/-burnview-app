@@ -293,6 +293,11 @@ a:visited { color: var(--ink); }
 .tm-pivot-sensor-value { font-size: 13px; font-weight: 700; }
 .tm-pivot-pump-box { border: 1px solid var(--paper-deep); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; background: var(--paper); }
 .tm-pivot-pump-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.tm-pump-btn.schedule { background: var(--ink-soft); flex: 0 0 auto; padding: 8px 10px; }
+.tm-ruraflex-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.tm-ruraflex-chip { font-size: 10.5px; font-weight: 700; padding: 4px 8px; border-radius: 10px; border: 1px solid var(--paper-deep); background: var(--card); color: var(--ink-soft); cursor: pointer; }
+.tm-ruraflex-chip.on { background: var(--normal); border-color: var(--normal); color: #fff; }
+.tm-ruraflex-chip:disabled { opacity: 0.6; cursor: default; }
 .tm-no-data { color: var(--ink-soft); font-size: 11px; }
 .form { padding: 18px; display:flex; flex-direction:column; gap: 16px; flex-shrink: 0; }
 

@@ -2,13 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Settings2, Trash2, X, Play, Square } from "lucide-react";
+import { Settings2, Trash2, X, Play, Square, Clock } from "lucide-react";
 import { Header } from "@/components/Header";
 import { Spinner } from "@/components/Spinner";
 import { AccessGate } from "@/components/AccessGate";
 import { TankGauge } from "@/components/TankGauge";
 import { useApi } from "@/lib/useApi";
-import type { Pump, PumpSchedule, PumpTrigger, TelemetryDevice, TriggerComparison, PumpCommandAction } from "@/lib/types";
+import type { Pump, PumpRuraflexMode, PumpSchedule, PumpTrigger, TelemetryDevice, TriggerComparison, PumpCommandAction } from "@/lib/types";
 
 const METRIC_SUGGESTIONS = ["level_pct", "pressure_bar"];
 const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -39,6 +39,7 @@ export default function MonitoringPage() {
   const { data, loading, refetch } = useApi<{ devices: TelemetryDevice[] }>("/api/telemetry-devices");
   const devices = data?.devices ?? [];
   const [configuring, setConfiguring] = useState<TelemetryDevice | null>(null);
+  const [scheduling, setScheduling] = useState<TelemetryDevice | null>(null);
 
   const byFarm = useMemo(() => {
     const map = new Map<string, { farmName: string; devices: TelemetryDevice[] }>();
@@ -98,10 +99,17 @@ export default function MonitoringPage() {
                         devices={g.devices}
                         onChanged={refetch}
                         onConfigure={setConfiguring}
+                        onSchedule={setScheduling}
                       />
                     ))}
                     {standalone.map((d) => (
-                      <DeviceCard key={d.id} device={d} onChanged={refetch} onConfigure={() => setConfiguring(d)} />
+                      <DeviceCard
+                        key={d.id}
+                        device={d}
+                        onChanged={refetch}
+                        onConfigure={() => setConfiguring(d)}
+                        onSchedule={() => setScheduling(d)}
+                      />
                     ))}
                   </div>
                 </div>
@@ -119,11 +127,19 @@ export default function MonitoringPage() {
           onChanged={refetch}
         />
       )}
+
+      {scheduling && (
+        <PumpScheduleSheet
+          device={scheduling}
+          onClose={() => setScheduling(null)}
+          onChanged={refetch}
+        />
+      )}
     </AccessGate>
   );
 }
 
-function DeviceCard({ device, onChanged, onConfigure }: { device: TelemetryDevice; onChanged: () => void; onConfigure: () => void }) {
+function DeviceCard({ device, onChanged, onConfigure, onSchedule }: { device: TelemetryDevice; onChanged: () => void; onConfigure: () => void; onSchedule: () => void }) {
   const [sending, setSending] = useState(false);
   const latestEntries = Object.values(device.latest ?? {});
   const mostRecent = latestEntries.sort((a, b) => (a.recordedAt < b.recordedAt ? 1 : -1))[0] ?? null;
@@ -180,6 +196,9 @@ function DeviceCard({ device, onChanged, onConfigure }: { device: TelemetryDevic
               <Play size={13} /> Start
             </button>
           )}
+          <button className="tm-pump-btn schedule" onClick={onSchedule}>
+            <Clock size={13} /> Schedule
+          </button>
         </div>
       )}
     </div>
@@ -193,9 +212,9 @@ function DeviceCard({ device, onChanged, onConfigure }: { device: TelemetryDevic
 // distinct piece of equipment (the pump house) even though it reports
 // through the same pivot.
 function PivotCard({
-  pivotName, devices, onChanged, onConfigure,
+  pivotName, devices, onChanged, onConfigure, onSchedule,
 }: {
-  pivotName: string; devices: TelemetryDevice[]; onChanged: () => void; onConfigure: (d: TelemetryDevice) => void;
+  pivotName: string; devices: TelemetryDevice[]; onChanged: () => void; onConfigure: (d: TelemetryDevice) => void; onSchedule: (d: TelemetryDevice) => void;
 }) {
   const pumpDevice = devices.find((d) => d.pump) ?? null;
   const sensorDevices = devices.filter((d) => d !== pumpDevice);
@@ -236,15 +255,24 @@ function PivotCard({
         </div>
       )}
 
-      {pumpDevice && <PumpBox device={pumpDevice} onChanged={onChanged} onConfigure={() => onConfigure(pumpDevice)} />}
+      {pumpDevice && (
+        <PumpBox
+          device={pumpDevice}
+          onChanged={onChanged}
+          onConfigure={() => onConfigure(pumpDevice)}
+          onSchedule={() => onSchedule(pumpDevice)}
+        />
+      )}
     </div>
   );
 }
 
 // The pump box inside a PivotCard — same start/stop behaviour as a standalone
 // pump DeviceCard, just nested so it reads as "this pivot's pump" rather than
-// an unrelated tile.
-function PumpBox({ device, onChanged, onConfigure }: { device: TelemetryDevice; onChanged: () => void; onConfigure: () => void }) {
+// an unrelated tile. Also carries the Ruraflex timer mode and a Schedule
+// button, since "when does this pump run" is the main day-to-day question
+// for a pivot's pump specifically.
+function PumpBox({ device, onChanged, onConfigure, onSchedule }: { device: TelemetryDevice; onChanged: () => void; onConfigure: () => void; onSchedule: () => void }) {
   const [sending, setSending] = useState(false);
   if (!device.pump) return null;
   const pump = device.pump;
@@ -274,6 +302,9 @@ function PumpBox({ device, onChanged, onConfigure }: { device: TelemetryDevice; 
         <span key={e.metric} className="tm-card-sub">{metricLabel(e.metric)}: {formatValue(e.metric, e.value)}</span>
       ))}
       <span className="tm-card-sub">{mostRecent ? timeAgo(mostRecent.recordedAt) : "No data yet"}</span>
+
+      <RuraflexModeRow pump={pump} onChanged={onChanged} />
+
       <div className="tm-card-actions">
         {pump.running ? (
           <button className="tm-pump-btn stop" onClick={() => sendCommand("STOP")} disabled={sending}>
@@ -284,7 +315,53 @@ function PumpBox({ device, onChanged, onConfigure }: { device: TelemetryDevice; 
             <Play size={13} /> Start
           </button>
         )}
+        <button className="tm-pump-btn schedule" onClick={onSchedule}>
+          <Clock size={13} /> Schedule
+        </button>
       </div>
+    </div>
+  );
+}
+
+const RURAFLEX_MODE_OPTIONS: { value: PumpRuraflexMode; label: string }[] = [
+  { value: "ALL_HOURS", label: "All hours" },
+  { value: "GREEN_ORANGE", label: "Green + Orange" },
+  { value: "GREEN_ONLY", label: "Green only" },
+];
+
+// Inline mode picker shown right on the pump box, since "when is this pump
+// allowed to run" is checked at least as often as Start/Stop itself.
+// ALL_HOURS starts the pump immediately (see POST /api/pumps/[id]) and
+// otherwise leaves it alone; GREEN_ORANGE/GREEN_ONLY are enforced by the
+// worker's evaluateRuraflexModes(), which starts/stops it to match the
+// current Ruraflex period (Green=off-peak, Orange=standard, Red=peak) —
+// either way, the pivot's own end-of-travel switch still stops it for real.
+function RuraflexModeRow({ pump, onChanged }: { pump: Pump; onChanged: () => void }) {
+  const [saving, setSaving] = useState(false);
+
+  const setMode = async (mode: PumpRuraflexMode) => {
+    if (mode === pump.ruraflexMode) return;
+    setSaving(true);
+    await fetch(`/api/pumps/${pump.id}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ruraflexMode: mode }),
+    });
+    setSaving(false);
+    onChanged();
+  };
+
+  return (
+    <div className="tm-ruraflex-row">
+      {RURAFLEX_MODE_OPTIONS.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          className={`tm-ruraflex-chip${pump.ruraflexMode === o.value ? " on" : ""}`}
+          disabled={saving}
+          onClick={() => setMode(o.value)}
+        >
+          {o.label}
+        </button>
+      ))}
     </div>
   );
 }
@@ -505,6 +582,7 @@ function ScheduleSection({ pumpOptions, schedules, refetch }: { pumpOptions: Pum
   const [pumpId, setPumpId] = useState(pumpOptions[0]?.id ?? "");
   const [name, setName] = useState("");
   const [startTime, setStartTime] = useState("06:00");
+  const [hasEndTime, setHasEndTime] = useState(false);
   const [endTime, setEndTime] = useState("18:00");
   const [days, setDays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6]);
   const [saving, setSaving] = useState(false);
@@ -516,7 +594,7 @@ function ScheduleSection({ pumpOptions, schedules, refetch }: { pumpOptions: Pum
     setSaving(true);
     await fetch("/api/pump-schedules", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pumpId, name: name.trim(), startTime, endTime, daysOfWeek: days }),
+      body: JSON.stringify({ pumpId, name: name.trim(), startTime, endTime: hasEndTime ? endTime : null, daysOfWeek: days }),
     });
     setSaving(false);
     setName("");
@@ -542,7 +620,9 @@ function ScheduleSection({ pumpOptions, schedules, refetch }: { pumpOptions: Pum
         return (
           <div key={s.id} className="settings-row">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span className="mr-sub">{p?.name ?? "pump"} · {s.name} · {s.startTime}–{s.endTime} · {s.daysOfWeek.map((d) => DAY_LABELS[d]).join("/")}</span>
+              <span className="mr-sub">
+                {p?.name ?? "pump"} · {s.name} · {s.startTime}{s.endTime ? `–${s.endTime}` : " (stops itself)"} · {s.daysOfWeek.map((d) => DAY_LABELS[d]).join("/")}
+              </span>
               <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
                 <button className="link-btn" onClick={() => toggleEnabled(s)}>{s.enabled ? "On" : "Off"}</button>
                 <button className="link-btn" onClick={() => remove(s.id)} aria-label="Remove schedule"><Trash2 size={14} strokeWidth={1.75} /></button>
@@ -569,9 +649,13 @@ function ScheduleSection({ pumpOptions, schedules, refetch }: { pumpOptions: Pum
         </label>
         <label className="field" style={{ flex: 1 }}>
           <span className="field-label">End</span>
-          <input className="field-input small" type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} />
+          <input className="field-input small" type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} disabled={!hasEndTime} />
         </label>
       </div>
+      <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11.5 }}>
+        <input type="checkbox" checked={hasEndTime} onChange={(e) => setHasEndTime(e.target.checked)} />
+        Force a stop time (leave unticked if it stops itself, e.g. a pivot hitting its end-of-travel switch)
+      </label>
       <div className="chip-wrap">
         {DAY_LABELS.map((lbl, i) => (
           <button key={i} type="button" className={`paddock-chip fert-chip${days.includes(i) ? " on" : ""}`} onClick={() => toggleDay(i)}>{lbl}</button>
@@ -579,5 +663,36 @@ function ScheduleSection({ pumpOptions, schedules, refetch }: { pumpOptions: Pum
       </div>
       <button className="save-btn small" onClick={add} disabled={saving || !name.trim() || !pumpId} style={{ marginTop: 8 }}>{saving ? "Adding…" : "Add schedule"}</button>
     </div>
+  );
+}
+
+// Opened via the Schedule button on a pump's own card — a focused sheet for
+// just this one pump's start times, rather than the full gear-icon config
+// sheet (calibration + triggers + every pump on the farm).
+function PumpScheduleSheet({ device, onClose, onChanged }: { device: TelemetryDevice; onClose: () => void; onChanged: () => void }) {
+  const pump = device.pump;
+  const { data, refetch } = useApi<{ schedules: PumpSchedule[] }>(pump ? `/api/pump-schedules?pumpId=${pump.id}` : null);
+  const schedules = data?.schedules ?? [];
+
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  if (!mounted || !pump) return null;
+
+  const refetchAll = () => {
+    refetch();
+    onChanged();
+  };
+
+  return createPortal(
+    <div className="detail-sheet-overlay" onClick={onClose}>
+      <div className="detail-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="ds-head">
+          <h2>{device.name} schedule</h2>
+          <button className="close" onClick={onClose} aria-label="Close"><X size={18} /></button>
+        </div>
+        <ScheduleSection pumpOptions={[pump]} schedules={schedules} refetch={refetchAll} />
+      </div>
+    </div>,
+    document.body
   );
 }
