@@ -9,7 +9,7 @@ const PUMP_KINDS = new Set(["PUMP_CONTROLLER", "PIVOT_CONTROLLER"]);
 export async function GET() {
   const devices = await prisma.telemetryDevice.findMany({
     orderBy: [{ farm: { sortOrder: "asc" } }, { sortOrder: "asc" }],
-    include: { farm: { select: { id: true, name: true } }, pump: true },
+    include: { farm: { select: { id: true, name: true } }, pump: true, pivot: { select: { id: true, name: true } } },
   });
 
   // Latest reading per device+metric, fetched separately since Prisma can't

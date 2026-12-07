@@ -446,6 +446,8 @@ export type TelemetryDevice = {
   sortOrder: number;
   calibrationOffset: number;
   calibrationScale: number;
+  pivotId: string | null;
+  pivot?: { id: string; name: string } | null;
   pump: Pump | null;
   // Latest reading per metric, e.g. { level_pct: {...}, pressure_bar: {...} } — filled in by the API, not stored.
   latest?: Record<string, TelemetryReading>;

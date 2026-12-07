@@ -50,6 +50,25 @@ export default function MonitoringPage() {
     return [...map.values()];
   }, [devices]);
 
+  // Within a farm, devices tagged with the same pivotId are shown as one
+  // consolidated pivot card instead of a separate tile each (the pump on
+  // that pivot still gets its own box inside that card). Devices with no
+  // pivotId (e.g. stock tanks) keep showing individually, same as before.
+  function groupPivots(farmDevices: TelemetryDevice[]) {
+    const pivotMap = new Map<string, { pivotName: string; devices: TelemetryDevice[] }>();
+    const standalone: TelemetryDevice[] = [];
+    for (const d of farmDevices) {
+      if (d.pivotId && d.pivot) {
+        const g = pivotMap.get(d.pivotId) ?? { pivotName: d.pivot.name, devices: [] };
+        g.devices.push(d);
+        pivotMap.set(d.pivotId, g);
+      } else {
+        standalone.push(d);
+      }
+    }
+    return { pivotGroups: [...pivotMap.entries()], standalone };
+  }
+
   if (loading) return (
     <AccessGate section="farm" title="Live monitoring">
       <div className="screen"><Header title="Live monitoring" backHref="/farm/irrigation" /><Spinner /></div>
@@ -66,16 +85,28 @@ export default function MonitoringPage() {
           </p>
         ) : (
           <div style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
-            {byFarm.map((f) => (
-              <div key={f.farmName}>
-                <p className="field-label" style={{ padding: "10px 18px 0" }}>{f.farmName}</p>
-                <div className="irrigation-grid">
-                  {f.devices.map((d) => (
-                    <DeviceCard key={d.id} device={d} onChanged={refetch} onConfigure={() => setConfiguring(d)} />
-                  ))}
+            {byFarm.map((f) => {
+              const { pivotGroups, standalone } = groupPivots(f.devices);
+              return (
+                <div key={f.farmName}>
+                  <p className="field-label" style={{ padding: "10px 18px 0" }}>{f.farmName}</p>
+                  <div className="irrigation-grid">
+                    {pivotGroups.map(([pivotId, g]) => (
+                      <PivotCard
+                        key={pivotId}
+                        pivotName={g.pivotName}
+                        devices={g.devices}
+                        onChanged={refetch}
+                        onConfigure={setConfiguring}
+                      />
+                    ))}
+                    {standalone.map((d) => (
+                      <DeviceCard key={d.id} device={d} onChanged={refetch} onConfigure={() => setConfiguring(d)} />
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -151,6 +182,109 @@ function DeviceCard({ device, onChanged, onConfigure }: { device: TelemetryDevic
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+// One card per physical pivot, grouping every device tagged with that
+// pivotId — the pivot's own sensors (tower/center-box pressure, level) show
+// as small readouts, and if one of those devices has a paired Pump it gets
+// its own boxed-off section with start/stop controls, since that's a
+// distinct piece of equipment (the pump house) even though it reports
+// through the same pivot.
+function PivotCard({
+  pivotName, devices, onChanged, onConfigure,
+}: {
+  pivotName: string; devices: TelemetryDevice[]; onChanged: () => void; onConfigure: (d: TelemetryDevice) => void;
+}) {
+  const pumpDevice = devices.find((d) => d.pump) ?? null;
+  const sensorDevices = devices.filter((d) => d !== pumpDevice);
+
+  const allLatest = devices.flatMap((d) => Object.values(d.latest ?? {}));
+  const mostRecent = allLatest.sort((a, b) => (a.recordedAt < b.recordedAt ? 1 : -1))[0] ?? null;
+  const isLive = mostRecent ? Date.now() - new Date(mostRecent.recordedAt).getTime() < 5 * 60 * 1000 : false;
+
+  return (
+    <div className="tm-pivot-card">
+      <div className="tm-pivot-head">
+        <span className={`tm-status-dot${mostRecent ? (isLive ? " live" : " stale") : ""}`} />
+        <span className="tm-pivot-name" title={pivotName}>{pivotName}</span>
+      </div>
+
+      {sensorDevices.length > 0 && (
+        <div className="tm-pivot-sensors">
+          {sensorDevices.map((d) => {
+            const entries = Object.values(d.latest ?? {});
+            return (
+              <div key={d.id} className="tm-pivot-sensor">
+                <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                  <span className="tm-pivot-sensor-label" title={d.name}>{d.name}</span>
+                  <button className="link-btn" onClick={() => onConfigure(d)} aria-label={`Configure ${d.name}`}>
+                    <Settings2 size={12} strokeWidth={1.75} />
+                  </button>
+                </div>
+                {entries.length === 0 ? (
+                  <span className="tm-card-sub">No data yet</span>
+                ) : (
+                  entries.map((e) => (
+                    <span key={e.metric} className="tm-pivot-sensor-value">{metricLabel(e.metric)}: {formatValue(e.metric, e.value)}</span>
+                  ))
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {pumpDevice && <PumpBox device={pumpDevice} onChanged={onChanged} onConfigure={() => onConfigure(pumpDevice)} />}
+    </div>
+  );
+}
+
+// The pump box inside a PivotCard — same start/stop behaviour as a standalone
+// pump DeviceCard, just nested so it reads as "this pivot's pump" rather than
+// an unrelated tile.
+function PumpBox({ device, onChanged, onConfigure }: { device: TelemetryDevice; onChanged: () => void; onConfigure: () => void }) {
+  const [sending, setSending] = useState(false);
+  if (!device.pump) return null;
+  const pump = device.pump;
+  const latestEntries = Object.values(device.latest ?? {});
+  const mostRecent = latestEntries.sort((a, b) => (a.recordedAt < b.recordedAt ? 1 : -1))[0] ?? null;
+
+  const sendCommand = async (action: PumpCommandAction) => {
+    setSending(true);
+    await fetch("/api/pump-commands", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pumpId: pump.id, action }),
+    });
+    setSending(false);
+    onChanged();
+  };
+
+  return (
+    <div className="tm-pivot-pump-box">
+      <div className="tm-pivot-pump-head">
+        <span className={`tm-pump-state ${pump.running ? "running" : "stopped"}`}>
+          {pump.running ? "Pump running" : "Pump stopped"}
+        </span>
+        <button className="link-btn" onClick={onConfigure} aria-label={`Configure ${device.name}`}>
+          <Settings2 size={13} strokeWidth={1.75} />
+        </button>
+      </div>
+      {latestEntries.map((e) => (
+        <span key={e.metric} className="tm-card-sub">{metricLabel(e.metric)}: {formatValue(e.metric, e.value)}</span>
+      ))}
+      <span className="tm-card-sub">{mostRecent ? timeAgo(mostRecent.recordedAt) : "No data yet"}</span>
+      <div className="tm-card-actions">
+        {pump.running ? (
+          <button className="tm-pump-btn stop" onClick={() => sendCommand("STOP")} disabled={sending}>
+            <Square size={13} /> Stop
+          </button>
+        ) : (
+          <button className="tm-pump-btn" onClick={() => sendCommand("START")} disabled={sending}>
+            <Play size={13} /> Start
+          </button>
+        )}
+      </div>
     </div>
   );
 }
