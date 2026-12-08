@@ -5,7 +5,7 @@ import { Trash2 } from "lucide-react";
 import { Header } from "@/components/Header";
 import { Spinner } from "@/components/Spinner";
 import { useApi } from "@/lib/useApi";
-import type { Farm, TelemetryDevice, TelemetryDeviceKind } from "@/lib/types";
+import type { Farm, Pivot, TelemetryDevice, TelemetryDeviceKind } from "@/lib/types";
 
 const KIND_OPTIONS: { value: TelemetryDeviceKind; label: string }[] = [
   { value: "TANK_SENSOR", label: "Tank/dam sensor (level or pressure only)" },
@@ -18,6 +18,8 @@ const PUMP_KINDS = new Set<TelemetryDeviceKind>(["PUMP_CONTROLLER", "PIVOT_CONTR
 export default function TelemetrySettingsPage() {
   const { data: farmsData, loading: farmsLoading } = useApi<{ farms: Farm[] }>("/api/farms");
   const farms = farmsData?.farms ?? [];
+  const { data: pivotsData } = useApi<{ pivots: Pivot[] }>("/api/pivots");
+  const pivots = pivotsData?.pivots ?? [];
   const { data, loading, refetch } = useApi<{ devices: TelemetryDevice[] }>("/api/telemetry-devices");
   const devices = data?.devices ?? [];
 
@@ -25,6 +27,8 @@ export default function TelemetrySettingsPage() {
   const [name, setName] = useState("");
   const [kind, setKind] = useState<TelemetryDeviceKind>("TANK_SENSOR");
   const [pumpName, setPumpName] = useState("");
+  const [pivotId, setPivotId] = useState("");
+  const farmPivots = pivots.filter((p) => p.farmId === farmId);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -36,11 +40,22 @@ export default function TelemetrySettingsPage() {
     const res = await fetch("/api/telemetry-devices", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ farmId, name: name.trim(), kind, pumpName: PUMP_KINDS.has(kind) ? pumpName.trim() : undefined }),
+      body: JSON.stringify({
+        farmId, name: name.trim(), kind,
+        pumpName: PUMP_KINDS.has(kind) ? pumpName.trim() : undefined,
+        pivotId: pivotId || undefined,
+      }),
     });
     setSaving(false);
     if (!res.ok) { setErrorMsg("Couldn't add that device."); return; }
-    setName(""); setPumpName("");
+    setName(""); setPumpName(""); setPivotId("");
+    refetch();
+  };
+
+  const handleSetPivot = async (d: TelemetryDevice, newPivotId: string) => {
+    await fetch(`/api/telemetry-devices/${d.id}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pivotId: newPivotId || null }),
+    });
     refetch();
   };
 
@@ -104,6 +119,14 @@ export default function TelemetrySettingsPage() {
             <input className="field-input" value={pumpName} onChange={(e) => setPumpName(e.target.value)} placeholder="e.g. Stockton Gravity Pump" />
           </label>
         )}
+        <label className="field">
+          <span className="field-label">Pivot (optional)</span>
+          <select className="field-input small" value={pivotId} onChange={(e) => setPivotId(e.target.value)} disabled={!farmId}>
+            <option value="">— not tied to a pivot —</option>
+            {farmPivots.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+          <p className="ds-note">Groups this device onto that pivot&apos;s card on the Live monitoring screen instead of showing it as its own tile.</p>
+        </label>
         <button className="save-btn small" onClick={handleAdd} disabled={saving || !farmId || !name.trim() || (PUMP_KINDS.has(kind) && !pumpName.trim())}>
           {saving ? "Adding…" : "Add device"}
         </button>
@@ -123,6 +146,15 @@ export default function TelemetrySettingsPage() {
                       <div className="settings-row-title">{d.name}{!d.active && <span className="placeholder-badge" style={{ marginLeft: 6 }}>INACTIVE</span>}</div>
                       <span className="mr-sub">{KIND_LABEL[d.kind]}{d.pump ? ` · pump: ${d.pump.name}` : ""}</span>
                       <div className="ds-note" style={{ marginTop: 2 }}>topic: {d.topicKey}</div>
+                      <select
+                        className="field-input small"
+                        style={{ marginTop: 4 }}
+                        value={d.pivotId ?? ""}
+                        onChange={(e) => handleSetPivot(d, e.target.value)}
+                      >
+                        <option value="">— not tied to a pivot —</option>
+                        {pivots.filter((p) => p.farmId === d.farmId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                      </select>
                     </div>
                     <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
                       <button className="link-btn" onClick={() => handleToggleActive(d)}>{d.active ? "Disable" : "Enable"}</button>

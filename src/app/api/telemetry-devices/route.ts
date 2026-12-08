@@ -43,7 +43,7 @@ export async function GET() {
 // a stable, unique identifier to configure into the physical device later.
 export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
-  const { farmId, name, kind, pumpName } = body as { farmId?: string; name?: string; kind?: string; pumpName?: string };
+  const { farmId, name, kind, pumpName, pivotId } = body as { farmId?: string; name?: string; kind?: string; pumpName?: string; pivotId?: string | null };
   if (!farmId || !name?.trim() || !kind) {
     return NextResponse.json({ error: "farmId, name and kind are required" }, { status: 400 });
   }
@@ -68,6 +68,7 @@ export async function POST(req: Request) {
       name: name.trim(),
       kind: kind as never,
       topicKey,
+      ...(pivotId ? { pivotId } : {}),
       ...(PUMP_KINDS.has(kind)
         ? { pump: { create: { farmId, name: pumpName!.trim() } } }
         : {}),
