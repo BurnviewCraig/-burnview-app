@@ -182,6 +182,11 @@ function DeviceCard({ device, onChanged, onConfigure, onSchedule }: { device: Te
             <span key={e.metric} className="tm-card-sub">{metricLabel(e.metric)}: {formatValue(e.metric, e.value)}</span>
           ))}
           <span className="tm-card-sub">{mostRecent ? timeAgo(mostRecent.recordedAt) : "No data yet"}</span>
+          {device.pump?.requiresManualRestart && (
+            <span className="tm-card-sub" style={{ color: "#B5533C" }}>
+              Stopped itself — won&apos;t auto-restart until you tap Start
+            </span>
+          )}
         </div>
       </div>
 
@@ -302,6 +307,11 @@ function PumpBox({ device, onChanged, onConfigure, onSchedule }: { device: Telem
         <span key={e.metric} className="tm-card-sub">{metricLabel(e.metric)}: {formatValue(e.metric, e.value)}</span>
       ))}
       <span className="tm-card-sub">{mostRecent ? timeAgo(mostRecent.recordedAt) : "No data yet"}</span>
+      {pump.requiresManualRestart && (
+        <span className="tm-card-sub" style={{ color: "#B5533C" }}>
+          Stopped itself (not by a command from here) — won&apos;t auto-restart until you tap Start
+        </span>
+      )}
 
       <RuraflexModeRow pump={pump} onChanged={onChanged} />
 

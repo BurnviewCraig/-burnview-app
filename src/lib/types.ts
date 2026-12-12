@@ -436,6 +436,7 @@ export type Pump = {
   lastStatusAt: string | null;
   sortOrder: number;
   ruraflexMode: PumpRuraflexMode;
+  requiresManualRestart: boolean;
 };
 
 export type TelemetryDevice = {

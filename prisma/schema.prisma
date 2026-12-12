@@ -947,6 +947,13 @@ model Pump {
   // window ends before the pivot finishes on its own. Doesn't affect manual
   // Start/Stop taps or PumpSchedule/PumpTrigger, which act independently.
   ruraflexMode PumpRuraflexMode @default(ALL_HOURS)
+  // Set when the pump confirms stopped without this app having told it to
+  // stop — e.g. the pivot's own end-of-travel/shutdown relay cut it off.
+  // While true, no automation (Ruraflex, PumpSchedule, PumpTrigger) is
+  // allowed to START it again, only a manual Start tap in the app (which
+  // clears this). Prevents the pivot being restarted on its own the moment
+  // some automatic rule next evaluates and still thinks it "should" be running.
+  requiresManualRestart Boolean @default(false)
 
   farm      Farm            @relation(fields: [farmId], references: [id], onDelete: Cascade)
   device    TelemetryDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
