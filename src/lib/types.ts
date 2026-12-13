@@ -441,6 +441,9 @@ export type Pump = {
   // checkStaleCommands. Non-null means "Starting…"/"Stopping…" should show
   // instead of the normal Start/Stop button.
   pendingCommand: { action: PumpCommandAction; sentAt: string } | null;
+  // Name(s) of whichever schedule(s) are actually switched on for this pump
+  // right now (its SchedulePump.enabled) — for the small on-card indicator.
+  activeScheduleNames: string[];
 };
 
 export type TelemetryDevice = {

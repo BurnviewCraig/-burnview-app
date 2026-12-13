@@ -8,7 +8,7 @@ import { Spinner } from "@/components/Spinner";
 import { AccessGate } from "@/components/AccessGate";
 import { TankGauge } from "@/components/TankGauge";
 import { useApi } from "@/lib/useApi";
-import type { Pump, PumpRuraflexMode, ScheduleWithLinks, SchedulePumpLink, PumpTrigger, TelemetryDevice, TriggerComparison, PumpCommandAction } from "@/lib/types";
+import type { Pump, ScheduleWithLinks, SchedulePumpLink, PumpTrigger, TelemetryDevice, TriggerComparison, PumpCommandAction } from "@/lib/types";
 
 const METRIC_SUGGESTIONS = ["level_pct", "pressure_bar"];
 const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -119,7 +119,11 @@ export default function MonitoringPage() {
     return { pivotGroups: [...pivotMap.entries()], standalone };
   }
 
-  if (loading) return (
+  // Only the true first load (no data at all yet) should blank the whole
+  // page — the 15s self-refresh above also flips `loading` on every tick,
+  // and showing this full-screen spinner then was making the page flash
+  // every cycle instead of just quietly updating in place.
+  if (loading && !data) return (
     <AccessGate section="farm" title="Live monitoring">
       <div className="screen"><Header title="Live monitoring" backHref="/farm/irrigation" /><Spinner /></div>
     </AccessGate>
@@ -257,6 +261,7 @@ function DeviceCard({ device, onChanged, onConfigure, onSchedule }: { device: Te
               Stopped itself — won&apos;t auto-restart until you tap Start
             </span>
           )}
+          {device.pump && <ActiveScheduleNote pump={device.pump} />}
         </div>
       </div>
 
@@ -341,8 +346,8 @@ function PivotCard({
 
 // The pump box inside a PivotCard — same start/stop behaviour as a standalone
 // pump DeviceCard, just nested so it reads as "this pivot's pump" rather than
-// an unrelated tile. Also carries the Ruraflex timer mode and a Schedule
-// button, since "when does this pump run" is the main day-to-day question
+// an unrelated tile. Also carries a Schedule button, since "when does this
+// pump run" is the main day-to-day question
 // for a pivot's pump specifically.
 function PumpBox({ device, onChanged, onConfigure, onSchedule }: { device: TelemetryDevice; onChanged: () => void; onConfigure: () => void; onSchedule: () => void }) {
   const [sending, setSending] = useState(false);
@@ -385,7 +390,7 @@ function PumpBox({ device, onChanged, onConfigure, onSchedule }: { device: Telem
         </span>
       )}
 
-      <RuraflexModeRow pump={pump} onChanged={onChanged} />
+      <ActiveScheduleNote pump={pump} />
 
       <div className="tm-card-actions">
         {pump.running ? (
@@ -402,47 +407,13 @@ function PumpBox({ device, onChanged, onConfigure, onSchedule }: { device: Telem
   );
 }
 
-const RURAFLEX_MODE_OPTIONS: { value: PumpRuraflexMode; label: string }[] = [
-  { value: "ALL_HOURS", label: "All hours" },
-  { value: "GREEN_ORANGE", label: "Green + Orange" },
-  { value: "GREEN_ONLY", label: "Green only" },
-];
-
-// Inline mode picker shown right on the pump box, since "when is this pump
-// allowed to run" is checked at least as often as Start/Stop itself.
-// ALL_HOURS starts the pump immediately (see POST /api/pumps/[id]) and
-// otherwise leaves it alone; GREEN_ORANGE/GREEN_ONLY are enforced by the
-// worker's evaluateRuraflexModes(), which starts/stops it to match the
-// current Ruraflex period (Green=off-peak, Orange=standard, Red=peak) —
-// either way, the pivot's own end-of-travel switch still stops it for real.
-function RuraflexModeRow({ pump, onChanged }: { pump: Pump; onChanged: () => void }) {
-  const [saving, setSaving] = useState(false);
-
-  const setMode = async (mode: PumpRuraflexMode) => {
-    if (mode === pump.ruraflexMode) return;
-    setSaving(true);
-    await fetch(`/api/pumps/${pump.id}`, {
-      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ruraflexMode: mode }),
-    });
-    setSaving(false);
-    onChanged();
-  };
-
-  return (
-    <div className="tm-ruraflex-row">
-      {RURAFLEX_MODE_OPTIONS.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          className={`tm-ruraflex-chip${pump.ruraflexMode === o.value ? " on" : ""}`}
-          disabled={saving}
-          onClick={() => setMode(o.value)}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
+// Whichever schedule(s) are actually switched on for this pump, shown right
+// on the card — nothing shown at all when none are on, rather than listing
+// every schedule this pump could use (that's what the clock icon's quick
+// view is for).
+function ActiveScheduleNote({ pump }: { pump: Pump }) {
+  if (!pump.activeScheduleNames.length) return null;
+  return <span className="tm-card-sub" style={{ color: "var(--normal)" }}>Schedule: {pump.activeScheduleNames.join(", ")}</span>;
 }
 
 // Opened via the gear icon on ANY device card, not just pumps — a tank

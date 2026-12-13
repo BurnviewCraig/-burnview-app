@@ -48,11 +48,30 @@ export async function GET() {
     }
   }
 
+  // Which schedule(s) are actually switched on for this pump right now (its
+  // SchedulePump.enabled), for the small on-card indicator — distinct from
+  // merely being *linked* to a schedule, which only matters in the schedule
+  // editor/quick-view.
+  const activeByPumpId = new Map<string, string[]>();
+  if (pumpIds.length) {
+    const activeLinks = await prisma.schedulePump.findMany({
+      where: { pumpId: { in: pumpIds }, enabled: true },
+      include: { schedule: { select: { name: true } } },
+    });
+    for (const link of activeLinks) {
+      const names = activeByPumpId.get(link.pumpId) ?? [];
+      names.push(link.schedule.name);
+      activeByPumpId.set(link.pumpId, names);
+    }
+  }
+
   return NextResponse.json({
     devices: devices.map((d) => ({
       ...d,
       latest: latestByDevice.get(d.id) ?? {},
-      pump: d.pump ? { ...d.pump, pendingCommand: pendingByPumpId.get(d.pump.id) ?? null } : null,
+      pump: d.pump
+        ? { ...d.pump, pendingCommand: pendingByPumpId.get(d.pump.id) ?? null, activeScheduleNames: activeByPumpId.get(d.pump.id) ?? [] }
+        : null,
     })),
   });
 }
