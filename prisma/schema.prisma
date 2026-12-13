@@ -8,12 +8,12 @@ datasource db {
 }
 
 model User {
-  id             String   @id @default(cuid())
-  username       String   @unique
-  name           String
-  passwordHash   String
-  createdAt      DateTime @default(now())
-  isAdmin        Boolean  @default(false)
+  id                  String    @id @default(cuid())
+  username            String    @unique
+  name                String
+  passwordHash        String
+  createdAt           DateTime  @default(now())
+  isAdmin             Boolean   @default(false)
   // 3 wrong passwords in a row sets lockedAt and blocks sign-in — even with
   // the correct password — until an admin clears it (see /api/users/[id]
   // "unlock"). Resets to 0 on any successful sign-in.
@@ -22,76 +22,77 @@ model User {
   // Null means full access (grandfathers in existing/newly created users).
   // Once an admin edits a user's access it becomes a concrete object —
   // see src/lib/permissions.ts for the shape and the access check.
-  sectionAccess  Json?
+  sectionAccess       Json?
 
-  fieldActivities FieldActivity[]
-  pastureWalks    PastureWalk[]
-  stockEntries    StockEntry[]
-  grazingAllocations GrazingAllocation[]
-  cattleCountEntries CattleCountEntry[]
-  orderNumbers    OrderNumber[]
-  milkProductionEntries MilkProductionEntry[]
-  milkSaleEntries MilkSaleEntry[]
-  rainfallEntries RainfallEntry[]
-  dieselLogEntries DieselLogEntry[]
-  groupFeedEntries GroupFeedEntry[]
-  groupWeightEntries GroupWeightEntry[]
-  groupDimEntries GroupDimEntry[]
+  fieldActivities        FieldActivity[]
+  pastureWalks           PastureWalk[]
+  stockEntries           StockEntry[]
+  grazingAllocations     GrazingAllocation[]
+  cattleCountEntries     CattleCountEntry[]
+  orderNumbers           OrderNumber[]
+  milkProductionEntries  MilkProductionEntry[]
+  milkSaleEntries        MilkSaleEntry[]
+  rainfallEntries        RainfallEntry[]
+  dieselLogEntries       DieselLogEntry[]
+  groupFeedEntries       GroupFeedEntry[]
+  groupWeightEntries     GroupWeightEntry[]
+  groupDimEntries        GroupDimEntry[]
   additionalConcentrates AdditionalConcentrate[]
-  maizeFieldSeasons MaizeFieldSeason[]
-  maizePlantingPlans MaizePlantingPlan[]
-  diaryEntries    DiaryEntry[]
-  irrigationRuns  IrrigationRun[]
-  waterMeterReadings WaterMeterReading[]
-  pumpCommands    PumpCommand[]
+  maizeFieldSeasons      MaizeFieldSeason[]
+  maizePlantingPlans     MaizePlantingPlan[]
+  diaryEntries           DiaryEntry[]
+  irrigationRuns         IrrigationRun[]
+  waterMeterReadings     WaterMeterReading[]
+  pumpCommands           PumpCommand[]
 }
 
 model Farm {
-  id       String @id @default(cuid())
-  slug     String @unique
-  name     String
-  sortOrder Int   @default(0)
+  id        String @id @default(cuid())
+  slug      String @unique
+  name      String
+  sortOrder Int    @default(0)
 
-  paddocks        Paddock[]
-  fieldActivities FieldActivity[]
-  pastureWalks    PastureWalk[]
-  stockEntries    StockEntry[]
-  stockItems      StockItem[]
-  cattleGroups    CattleGroup[]
+  paddocks           Paddock[]
+  fieldActivities    FieldActivity[]
+  pastureWalks       PastureWalk[]
+  stockEntries       StockEntry[]
+  stockItems         StockItem[]
+  cattleGroups       CattleGroup[]
   grazingAllocations GrazingAllocation[]
-  workers         Worker[]
-  orderNumbers    OrderNumber[]
-  milkSales       MilkSaleEntry[]
-  rainfallEntries RainfallEntry[]
-  dieselAssets    DieselAsset[]
-  maizeFieldSeasons MaizeFieldSeason[]
+  workers            Worker[]
+  orderNumbers       OrderNumber[]
+  milkSales          MilkSaleEntry[]
+  rainfallEntries    RainfallEntry[]
+  dieselAssets       DieselAsset[]
+  maizeFieldSeasons  MaizeFieldSeason[]
   maizePlantingPlans MaizePlantingPlan[]
-  diaryEntries    DiaryEntry[]
-  pivots          Pivot[]
-  waterMeters     WaterMeter[]
+  diaryEntries       DiaryEntry[]
+  pivots             Pivot[]
+  waterMeters        WaterMeter[]
   milkQualityEntries MilkQualityEntry[]
-  telemetryDevices TelemetryDevice[]
-  pumps           Pump[]
-  electricityMeters ElectricityMeter[]
+  telemetryDevices   TelemetryDevice[]
+  pumps              Pump[]
+  electricityMeters  ElectricityMeter[]
+  schedules          Schedule[]
 }
 
 model Paddock {
-  id      String  @id @default(cuid())
-  farmId  String
-  code    String
-  sizeHa  Float?
-  landType String? // "Rye grass" | "Kikuyu" | "Maize" | "Unplanted" | null (unclassified)
-  boundary Json? // GeoJSON Polygon/MultiPolygon (lon/lat), imported from John Deere Operations Center
+  id             String  @id @default(cuid())
+  farmId         String
+  code           String
+  sizeHa         Float?
+  landType       String? // "Rye grass" | "Kikuyu" | "Maize" | "Unplanted" | null (unclassified)
+  boundary       Json? // GeoJSON Polygon/MultiPolygon (lon/lat), imported from John Deere Operations Center
   maizeSortOrder Int? // display order on the Maize History sheet — shared across everyone, not per-browser
 
-  farm            Farm            @relation(fields: [farmId], references: [id], onDelete: Cascade)
-  fieldActivities FieldActivity[]
-  pastureWalks    PastureWalk[]
-  stockEntries    StockEntry[]
+  farm               Farm                @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  fieldActivities    FieldActivity[]
+  pastureWalks       PastureWalk[]
+  stockEntries       StockEntry[]
   grazingAllocations GrazingAllocation[]
-  maizeFieldSeasons MaizeFieldSeason[]
+  maizeFieldSeasons  MaizeFieldSeason[]
   maizePlantingPlans MaizePlantingPlan[]
-  irrigationRuns  IrrigationRun[]
+  irrigationRuns     IrrigationRun[]
 
   @@unique([farmId, code])
 }
@@ -191,13 +192,13 @@ model CattleGroup {
   sortOrder Int      @default(0)
   createdAt DateTime @default(now())
 
-  farm        Farm                @relation(fields: [farmId], references: [id], onDelete: Cascade)
-  allocations GrazingAllocation[]
-  counts      CattleCountEntry[]
-  milkEntries MilkProductionEntry[]
-  feedEntries GroupFeedEntry[]
-  weightEntries GroupWeightEntry[]
-  dimEntries  GroupDimEntry[]
+  farm                   Farm                    @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  allocations            GrazingAllocation[]
+  counts                 CattleCountEntry[]
+  milkEntries            MilkProductionEntry[]
+  feedEntries            GroupFeedEntry[]
+  weightEntries          GroupWeightEntry[]
+  dimEntries             GroupDimEntry[]
   additionalConcentrates AdditionalConcentrate[]
 
   @@unique([farmId, name])
@@ -213,13 +214,13 @@ enum GrazingSession {
 // sometimes splits a session across two camps — so the "pair" for a
 // session is every row sharing that groupId+date+session, not just one.
 model GrazingAllocation {
-  id      String         @id @default(cuid())
-  groupId String
-  farmId  String
+  id        String         @id @default(cuid())
+  groupId   String
+  farmId    String
   paddockId String
-  date    DateTime       @db.Date
-  session GrazingSession
-  notes   String?
+  date      DateTime       @db.Date
+  session   GrazingSession
+  notes     String?
 
   createdById String?
   createdAt   DateTime @default(now())
@@ -385,7 +386,7 @@ model FieldActivity {
   mix Json?
 
   // Spraying — [{ "name": "Roundup", "rate": 2.5, "unit": "L/ha" }, ...]
-  chemicals Json?
+  chemicals    Json?
   // Spraying, optional — "Burndown" | "Pre-Germination Spray" | "1st Post
   // Spray" | "Last tractor entry spray". Not every spray fits one of these
   // (or matters for maize tracking at all), so it's left blank rather than
@@ -417,9 +418,9 @@ model PastureWalk {
   createdById String?
   createdAt   DateTime @default(now())
 
-  farm      Farm     @relation(fields: [farmId], references: [id], onDelete: Cascade)
-  paddock   Paddock  @relation(fields: [paddockId], references: [id], onDelete: Cascade)
-  createdBy User?    @relation(fields: [createdById], references: [id])
+  farm      Farm    @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  paddock   Paddock @relation(fields: [paddockId], references: [id], onDelete: Cascade)
+  createdBy User?   @relation(fields: [createdById], references: [id])
 
   @@index([farmId, paddockId, date])
 }
@@ -436,11 +437,11 @@ model FertilizerType {
 }
 
 model ChemicalType {
-  id         String   @id @default(cuid())
-  name       String   @unique
-  unit       String   @default("L/ha")
-  costPerUnit Float   @default(0) // Rand per base unit of `unit` (e.g. R/L if unit is "L/ha")
-  createdAt  DateTime @default(now())
+  id          String   @id @default(cuid())
+  name        String   @unique
+  unit        String   @default("L/ha")
+  costPerUnit Float    @default(0) // Rand per base unit of `unit` (e.g. R/L if unit is "L/ha")
+  createdAt   DateTime @default(now())
 }
 
 // The activity options offered on a diesel log entry — editable in Settings
@@ -487,13 +488,13 @@ enum StockMode {
 }
 
 model StockItem {
-  id       String    @id @default(cuid())
-  kind     StockKind
-  category String? // for LAND_INPUT: "fertilizer" | "chemicals" | "seed"; for DAIRY: "semen" | "meds"
-  name     String
-  unit     String
-  qty      Float     @default(0)
-  createdAt DateTime @default(now())
+  id        String    @id @default(cuid())
+  kind      StockKind
+  category  String? // for LAND_INPUT: "fertilizer" | "chemicals" | "seed"; for DAIRY: "semen" | "meds"
+  name      String
+  unit      String
+  qty       Float     @default(0)
+  createdAt DateTime  @default(now())
 
   // Set for DAIRY items — semen/meds are kept as separate stock per farm,
   // unlike Feed/Land inputs which are one shared pool. Null for those.
@@ -559,9 +560,9 @@ model Worker {
   sortOrder    Int             @default(0)
   createdAt    DateTime        @default(now())
 
-  farm         Farm             @relation(fields: [farmId], references: [id], onDelete: Cascade)
-  entries      TimeBookEntry[]
-  dieselTrips  DieselLogEntry[]
+  farm        Farm             @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  entries     TimeBookEntry[]
+  dieselTrips DieselLogEntry[]
 
   @@index([farmId, section])
 }
@@ -698,28 +699,28 @@ model DieselAsset {
 // must not silently change if a paddock/farm is later renamed, and must
 // never cascade-delete if a farm record ever did.
 model DieselLogEntry {
-  id             String   @id @default(cuid())
-  assetId        String
-  date           DateTime @db.Date
-  worked         Boolean  @default(true)
-  openingReading Float?
-  litresFilled   Float?
-  driverId       String?
-  activities     Json? // string[]
-  paddockCodes   Json? // string[]
-  comment        String? // e.g. "Road trip, not field work" or "In for repairs"
+  id                 String   @id @default(cuid())
+  assetId            String
+  date               DateTime @db.Date
+  worked             Boolean  @default(true)
+  openingReading     Float?
+  litresFilled       Float?
+  driverId           String?
+  activities         Json? // string[]
+  paddockCodes       Json? // string[]
+  comment            String? // e.g. "Road trip, not field work" or "In for repairs"
   // Which farm the asset actually worked at that day — usually its home
   // farm (asset.farm), but a tractor sometimes works another farm's land,
   // so this can differ. Drives which farm's paddock list Location offers.
-  workedFarm     String?
+  workedFarm         String?
   // Which farm's diesel tank it was filled from — only meaningful on a
   // fill day (litresFilled set). Independent of workedFarm: a tractor can
   // be filled at one farm's tank before heading off to work another's land.
-  filledAtFarm   String?
+  filledAtFarm       String?
   // Whether this day's usage qualifies for the SARS diesel refund — most
   // field work does; road trips, repairs etc. usually don't. Defaults to
   // true so it only needs unticking on the exceptions.
-  eligible       Boolean  @default(true)
+  eligible           Boolean  @default(true)
   // A second, same-day refuel — heavy-work days sometimes need topping up
   // again before end of day. secondReading is the meter reading AT that
   // second fill (between openingReading and the day's closing), so the
@@ -806,12 +807,12 @@ model MaizeFieldSeason {
   population      Float? // seeds/plants per ha
   yieldTonPerHa   Float?
 
-  burndownDate          DateTime? @db.Date
+  burndownDate            DateTime? @db.Date
   preGerminationSprayDate DateTime? @db.Date
-  firstPostSprayDate    DateTime? @db.Date
-  lastTractorEntryDate  DateTime? @db.Date
-  firstTopDressingDate  DateTime? @db.Date
-  secondTopDressingDate DateTime? @db.Date
+  firstPostSprayDate      DateTime? @db.Date
+  lastTractorEntryDate    DateTime? @db.Date
+  firstTopDressingDate    DateTime? @db.Date
+  secondTopDressingDate   DateTime? @db.Date
 
   silagePit     String?
   seedCostPerHa Float?
@@ -832,7 +833,7 @@ model MaizeFieldSeason {
 // these are one global list (not split/tabbed by farm) — paddockId is how
 // a plan says which specific camp, with farmId just following from it.
 model MaizePlantingPlan {
-  id            String   @id @default(cuid())
+  id            String  @id @default(cuid())
   farmId        String
   paddockId     String
   varietyId     String?
@@ -841,13 +842,13 @@ model MaizePlantingPlan {
   plannedAreaHa Float?
   population    Float? // seeds/ha planned — cost/ha and bags-needed are worked out from this
   notes         String?
-  sortOrder     Int      @default(0)
+  sortOrder     Int     @default(0)
   // Stays fully editable — cost/ha and bags-needed are computed live from
   // the variety's current pricing — until seed is actually ordered, at
   // which point it's locked (no snapshot needed: once ordered, editing a
   // seed variety's price in Settings is a new-season thing, not a
   // correction to what was already bought).
-  ordered Boolean @default(false)
+  ordered       Boolean @default(false)
 
   createdById String?
   createdAt   DateTime @default(now())
@@ -867,14 +868,14 @@ model MaizePlantingPlan {
 // every device's topic, writes incoming readings to TelemetryReading, keeps
 // Pump.running in sync, and polls PumpCommand for PENDING rows to publish as
 // MQTT commands. This app only ever reads that data and writes PENDING
-// PumpCommand rows (for manual start/stop) or Pump/PumpTrigger/PumpSchedule
+// PumpCommand rows (for manual start/stop) or Pump/PumpTrigger/Schedule
 // config — it never talks to MQTT directly. Hard safety interlocks (don't
 // run dry, stop if run-confirmation never arrives) belong on the TRB141
 // itself, not in this app or the worker.
 
 enum TelemetryDeviceKind {
-  TANK_SENSOR      // level and/or pressure only, no control output
-  PUMP_CONTROLLER  // start/stop relay + run-confirmation input, for a tank's pump
+  TANK_SENSOR // level and/or pressure only, no control output
+  PUMP_CONTROLLER // start/stop relay + run-confirmation input, for a tank's pump
   PIVOT_CONTROLLER // pressure sensor feeding the pivot pump house VSD loop
 }
 
@@ -882,27 +883,27 @@ enum TelemetryDeviceKind {
 // a single TRB141 can report more than one metric (e.g. the pump-house unit
 // reports pressure AND run-confirmation).
 model TelemetryDevice {
-  id        String              @id @default(cuid())
-  farmId    String
-  name      String // e.g. "Tank 3", "Pivot first tower", "Pivot pump house"
-  kind      TelemetryDeviceKind
-  topicKey  String              @unique // MQTT topic namespace this device publishes/subscribes under
-  active    Boolean             @default(true)
-  sortOrder Int                 @default(0)
-  createdAt DateTime            @default(now())
+  id                String              @id @default(cuid())
+  farmId            String
+  name              String // e.g. "Tank 3", "Pivot first tower", "Pivot pump house"
+  kind              TelemetryDeviceKind
+  topicKey          String              @unique // MQTT topic namespace this device publishes/subscribes under
+  active            Boolean             @default(true)
+  sortOrder         Int                 @default(0)
+  createdAt         DateTime            @default(now())
   // Applied as (raw * calibrationScale + calibrationOffset) to every raw
   // reading from this device before it's shown anywhere (dashboard, home
   // screen) or checked against a PumpTrigger threshold — raw readings in
   // TelemetryReading are never rewritten, so recalibrating never loses or
   // distorts history, it just changes how it's read from here on.
-  calibrationOffset Float @default(0)
-  calibrationScale  Float @default(1)
+  calibrationOffset Float               @default(0)
+  calibrationScale  Float               @default(1)
   // Which physical pivot this device belongs to, if any — lets the
   // dashboard group every sensor/pump that lives on the same pivot (tower
   // sensor, pump house pressure, pump start/stop) into one consolidated
   // card instead of a separate tile per device. Null for devices that
   // aren't part of a pivot at all (e.g. a stock tank sensor).
-  pivotId String?
+  pivotId           String?
   // Set only for a device that's actually a point on a Teltonika TRB145's
   // "MQTT Modbus Gateway" (request/$SERIAL -> response/$SERIAL over MQTT,
   // proxying to a Waveshare Modbus RTU I/O module over RS485) rather than a
@@ -911,7 +912,7 @@ model TelemetryDevice {
   // registerNumber } }, coil?: { registerNumber } } — registerNumber is
   // 1-based (TRB145 gateway convention), coil is present only when this
   // device also has a start/stop relay output (a Pump).
-  modbusGateway Json?
+  modbusGateway     Json?
 
   farm     Farm               @relation(fields: [farmId], references: [id], onDelete: Cascade)
   pivot    Pivot?             @relation(fields: [pivotId], references: [id])
@@ -941,34 +942,34 @@ model TelemetryReading {
 // CONFIRMED state from that input, not just "a start command was sent" —
 // the dashboard should show reality, not intent.
 model Pump {
-  id           String           @id @default(cuid())
-  farmId       String
-  deviceId     String           @unique
-  name         String
-  running      Boolean          @default(false)
-  lastStatusAt DateTime?
-  sortOrder    Int              @default(0)
-  createdAt    DateTime         @default(now())
+  id                    String           @id @default(cuid())
+  farmId                String
+  deviceId              String           @unique
+  name                  String
+  running               Boolean          @default(false)
+  lastStatusAt          DateTime?
+  sortOrder             Int              @default(0)
+  createdAt             DateTime         @default(now())
   // How the worker's Ruraflex automation (if any) is allowed to run this
   // pump: ALL_HOURS ignores the tariff entirely (start now, stop whenever
   // the pivot stops itself); GREEN_ORANGE/GREEN_ONLY only let the worker
   // start it during those tariff colours, and stop it early if a cheaper
   // window ends before the pivot finishes on its own. Doesn't affect manual
-  // Start/Stop taps or PumpSchedule/PumpTrigger, which act independently.
-  ruraflexMode PumpRuraflexMode @default(ALL_HOURS)
+  // Start/Stop taps or Schedule/PumpTrigger, which act independently.
+  ruraflexMode          PumpRuraflexMode @default(ALL_HOURS)
   // Set when the pump confirms stopped without this app having told it to
   // stop — e.g. the pivot's own end-of-travel/shutdown relay cut it off.
-  // While true, no automation (Ruraflex, PumpSchedule, PumpTrigger) is
+  // While true, no automation (Ruraflex, Schedule, PumpTrigger) is
   // allowed to START it again, only a manual Start tap in the app (which
   // clears this). Prevents the pivot being restarted on its own the moment
   // some automatic rule next evaluates and still thinks it "should" be running.
-  requiresManualRestart Boolean @default(false)
+  requiresManualRestart Boolean          @default(false)
 
-  farm      Farm            @relation(fields: [farmId], references: [id], onDelete: Cascade)
-  device    TelemetryDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
-  commands  PumpCommand[]
-  triggers  PumpTrigger[]
-  schedules PumpSchedule[]
+  farm          Farm            @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  device        TelemetryDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  commands      PumpCommand[]
+  triggers      PumpTrigger[]
+  schedulePumps SchedulePump[]
 }
 
 enum PumpRuraflexMode {
@@ -1053,31 +1054,75 @@ model PumpTrigger {
   device TelemetryDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
 }
 
-// A preset start time (and optional stop time) for a pump — toggled as a
-// whole via `enabled` (the dashboard's "scheduling" button) rather than
-// deleted/recreated each time it's needed. daysOfWeek uses 0=Sunday..6=Saturday
-// (JS Date#getDay). endTime is null for a pivot that stops itself once it
-// hits its own end-of-travel switch (run-confirmation going false already
-// flips Pump.running — see maybeUpdateRunConfirmation in the worker — so no
-// forced stop is needed or wanted); it's only set for equipment that has to
-// be told to stop, like a tank-filling booster pump with no natural end.
-model PumpSchedule {
-  id         String   @id @default(cuid())
-  pumpId     String
-  name       String
-  startTime  String // "HH:MM", farm-local time
-  endTime    String?
-  daysOfWeek Int[]
-  enabled    Boolean  @default(false)
-  sortOrder  Int      @default(0)
-  createdAt  DateTime @default(now())
+// A named, reusable schedule (e.g. "Ruraflex Green only") — created once in
+// the farm-wide schedule manager, then linked to whichever pumps it applies
+// to (see SchedulePump). Not farm-specific in practice but kept farmId-scoped
+// so one farm's pump list doesn't clutter another's schedule manager.
+model Schedule {
+  id        String   @id @default(cuid())
+  farmId    String
+  name      String
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
 
-  pump Pump @relation(fields: [pumpId], references: [id], onDelete: Cascade)
+  farm   Farm            @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  groups ScheduleGroup[]
+  pumps  SchedulePump[]
+}
+
+// One "Recurring Group" within a schedule — its own days-of-week + months
+// filter and its own enabled flag, independent of the other groups in the
+// same schedule. This is what lets one named schedule cover a whole
+// Ruraflex tariff: one group for Jun-Aug (high-demand season) with that
+// season's green/orange windows, another group for Sep-May with different
+// windows, both inside the same schedule. daysOfWeek uses 0=Sun..6=Sat
+// (JS Date#getDay); months is 1-12. Empty array in either means "every
+// day"/"every month" — not restricted on that dimension at all.
+model ScheduleGroup {
+  id         String  @id @default(cuid())
+  scheduleId String
+  enabled    Boolean @default(true)
+  daysOfWeek Int[]
+  months     Int[]
+  sortOrder  Int     @default(0)
+
+  schedule Schedule          @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  triggers ScheduleTrigger[]
+}
+
+// One Start or Stop at a specific time within a group — a group can hold
+// several (e.g. start 06:00, stop 09:00, start 17:00, stop 20:00), which is
+// what lets a single schedule run a pump more than once a day.
+model ScheduleTrigger {
+  id        String            @id @default(cuid())
+  groupId   String
+  action    PumpCommandAction
+  time      String // "HH:MM", farm-local time
+  sortOrder Int               @default(0)
+
+  group ScheduleGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+}
+
+// Links a Schedule to one Pump it's visible on, and whether it's actually
+// switched on for that particular pump right now — a schedule can be linked
+// to several pumps but only turned on for some of them. Linking (creating
+// this row) happens from the schedule editor; flipping `enabled` happens
+// from that pump's own quick schedule view.
+model SchedulePump {
+  id         String  @id @default(cuid())
+  scheduleId String
+  pumpId     String
+  enabled    Boolean @default(false)
+
+  schedule Schedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  pump     Pump     @relation(fields: [pumpId], references: [id], onDelete: Cascade)
+
+  @@unique([scheduleId, pumpId])
 }
 
 enum RuraflexSeason {
   HIGH_DEMAND // Eskom's Jun-Aug high-demand season
-  LOW_DEMAND  // Sep-May
+  LOW_DEMAND // Sep-May
 }
 
 enum RuraflexDayType {
@@ -1135,10 +1180,10 @@ model ElectricityMeter {
 // (e.g. Landrate) only ever reports one all-in kWh total, never a
 // peak/standard/off-peak split or a kVA demand reading.
 model ElectricityBill {
-  id             String   @id @default(cuid())
+  id             String           @id @default(cuid())
   meterId        String
   meter          ElectricityMeter @relation(fields: [meterId], references: [id], onDelete: Cascade)
-  invoiceNo      String   @unique
+  invoiceNo      String           @unique
   accountMonth   String // normalized "YYYY-MM"
   billingDate    DateTime
   dueDate        DateTime
@@ -1156,7 +1201,7 @@ model ElectricityBill {
   vat            Float?
   totalAmountDue Float?
   sourceFile     String?
-  createdAt      DateTime @default(now())
+  createdAt      DateTime         @default(now())
 
   @@index([meterId])
 }
