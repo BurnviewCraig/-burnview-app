@@ -14,7 +14,7 @@ export default function RainfallPage() {
   const { data: farmsData, loading } = useApi<{ farms: Farm[] }>("/api/farms");
   const farms = farmsData?.farms ?? [];
   const [farmId, setFarmId] = useState<string | null>(null);
-  const farm = farms.find((f) => f.id === (farmId ?? farms[0]?.id)) ?? farms[0];
+  const farm = farmId ? farms.find((f) => f.id === farmId) : null;
 
   const [date, setDate] = useState(todayStr());
   const [mm, setMm] = useState("");
@@ -65,7 +65,23 @@ export default function RainfallPage() {
   };
 
   if (loading) return <div className="screen"><Header title="Rainfall" backHref="/farm" /><Spinner /></div>;
-  if (!farm) return <div className="screen"><Header title="Rainfall" backHref="/farm" /><div className="empty">No farms found.</div></div>;
+  if (!farms.length) return <div className="screen"><Header title="Rainfall" backHref="/farm" /><div className="empty">No farms found.</div></div>;
+
+  if (!farm) {
+    return (
+      <div className="screen">
+        <Header title="Rainfall" backHref="/farm" />
+        <p className="ds-note" style={{ padding: "12px 18px 0" }}>Click your farm to log or view its rainfall.</p>
+        <div className="menu-list" style={{ padding: "12px 18px" }}>
+          {farms.map((f) => (
+            <button key={f.id} className="menu-row" onClick={() => switchFarm(f.id)}>
+              <div className="menu-row-text"><span className="mr-title">{f.name}</span></div>
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="screen">
