@@ -903,6 +903,15 @@ model TelemetryDevice {
   // card instead of a separate tile per device. Null for devices that
   // aren't part of a pivot at all (e.g. a stock tank sensor).
   pivotId String?
+  // Set only for a device that's actually a point on a Teltonika TRB145's
+  // "MQTT Modbus Gateway" (request/$SERIAL -> response/$SERIAL over MQTT,
+  // proxying to a Waveshare Modbus RTU I/O module over RS485) rather than a
+  // device that pushes its own telemetry/<topicKey> MQTT messages directly.
+  // Shape: { serial, deviceId, slaveId, reads: { <metric>: { function,
+  // registerNumber } }, coil?: { registerNumber } } — registerNumber is
+  // 1-based (TRB145 gateway convention), coil is present only when this
+  // device also has a start/stop relay output (a Pump).
+  modbusGateway Json?
 
   farm     Farm               @relation(fields: [farmId], references: [id], onDelete: Cascade)
   pivot    Pivot?             @relation(fields: [pivotId], references: [id])
