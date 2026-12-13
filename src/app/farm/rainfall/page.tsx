@@ -19,6 +19,7 @@ export default function RainfallPage() {
   const [date, setDate] = useState(todayStr());
   const [mm, setMm] = useState("");
   const [saving, setSaving] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const { data, refetch } = useApi<{ entries: RainfallEntry[] }>(farm ? `/api/rainfall?farmId=${farm.id}` : null);
   const entries = data?.entries ?? [];
@@ -57,7 +58,9 @@ export default function RainfallPage() {
   };
 
   const handleDelete = async (id: string) => {
+    if (confirmDeleteId !== id) { setConfirmDeleteId(id); return; }
     await fetch(`/api/rainfall/${id}`, { method: "DELETE" });
+    setConfirmDeleteId(null);
     refetch();
   };
 
@@ -104,7 +107,7 @@ export default function RainfallPage() {
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <span className="mr-sub">{e.date.slice(0, 10)} — {e.mm}mm</span>
                 <button className="link-btn" onClick={() => handleDelete(e.id)} aria-label="Delete rainfall entry">
-                  <Trash2 size={14} strokeWidth={1.75} />
+                  {confirmDeleteId === e.id ? "Confirm?" : <Trash2 size={14} strokeWidth={1.75} />}
                 </button>
               </div>
             </div>
