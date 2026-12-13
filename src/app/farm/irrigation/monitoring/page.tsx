@@ -11,6 +11,12 @@ import { useApi } from "@/lib/useApi";
 import type { Pump, ScheduleWithLinks, SchedulePumpLink, PumpTrigger, TelemetryDevice, TriggerComparison, PumpCommandAction } from "@/lib/types";
 
 const METRIC_SUGGESTIONS = ["level_pct", "pressure_bar"];
+// Every device here reports at least every 15s (TRB145 gateway poll) or on
+// its own push interval — 3x that plus a buffer is enough to absorb a
+// missed cycle or two without flagging live equipment as offline, while
+// still catching a genuinely unplugged/dead unit within about a minute
+// instead of the old 5-minute wait.
+const STALE_AFTER_MS = 60_000;
 const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -231,7 +237,7 @@ function DeviceCard({
   const [sending, setSending] = useState(false);
   const latestEntries = Object.values(device.latest ?? {});
   const mostRecent = latestEntries.sort((a, b) => (a.recordedAt < b.recordedAt ? 1 : -1))[0] ?? null;
-  const isLive = mostRecent ? Date.now() - new Date(mostRecent.recordedAt).getTime() < 5 * 60 * 1000 : false;
+  const isLive = mostRecent ? Date.now() - new Date(mostRecent.recordedAt).getTime() < STALE_AFTER_MS : false;
 
   const sendCommand = async (action: PumpCommandAction) => {
     if (!device.pump) return;
@@ -279,7 +285,10 @@ function DeviceCard({
           {latestEntries.filter((e) => e !== pctEntry).map((e) => (
             <span key={e.metric} className="tm-card-sub">{metricLabel(e.metric)}: {formatValue(e.metric, e.value)}</span>
           ))}
-          <span className="tm-card-sub">{mostRecent ? timeAgo(mostRecent.recordedAt) : "No data yet"}</span>
+          <span className="tm-card-sub">
+            {mostRecent ? timeAgo(mostRecent.recordedAt) : "No data yet"}
+            {mostRecent && !isLive && <span className="tm-offline-label"> · Offline</span>}
+          </span>
           {device.pump?.requiresManualRestart && (
             <span className="tm-card-sub" style={{ color: "#B5533C" }}>
               Stopped itself — won&apos;t auto-restart until you tap Start
@@ -323,13 +332,14 @@ function PivotCard({
 
   const allLatest = devices.flatMap((d) => Object.values(d.latest ?? {}));
   const mostRecent = allLatest.sort((a, b) => (a.recordedAt < b.recordedAt ? 1 : -1))[0] ?? null;
-  const isLive = mostRecent ? Date.now() - new Date(mostRecent.recordedAt).getTime() < 5 * 60 * 1000 : false;
+  const isLive = mostRecent ? Date.now() - new Date(mostRecent.recordedAt).getTime() < STALE_AFTER_MS : false;
 
   return (
     <div className="tm-pivot-card">
       <div className="tm-pivot-head">
         <span className={`tm-status-dot${mostRecent ? (isLive ? " live" : " stale") : ""}`} />
         <span className="tm-pivot-name" title={pivotName}>{pivotName}</span>
+        {mostRecent && !isLive && <span className="tm-offline-label">Offline</span>}
       </div>
 
       {sensorDevices.length > 0 && (
@@ -385,6 +395,7 @@ function PumpBox({
   const pump = device.pump;
   const latestEntries = Object.values(device.latest ?? {});
   const mostRecent = latestEntries.sort((a, b) => (a.recordedAt < b.recordedAt ? 1 : -1))[0] ?? null;
+  const isLive = mostRecent ? Date.now() - new Date(mostRecent.recordedAt).getTime() < STALE_AFTER_MS : false;
 
   const sendCommand = async (action: PumpCommandAction) => {
     setSending(true);
@@ -416,7 +427,10 @@ function PumpBox({
       {latestEntries.map((e) => (
         <span key={e.metric} className="tm-card-sub">{metricLabel(e.metric)}: {formatValue(e.metric, e.value)}</span>
       ))}
-      <span className="tm-card-sub">{mostRecent ? timeAgo(mostRecent.recordedAt) : "No data yet"}</span>
+      <span className="tm-card-sub">
+        {mostRecent ? timeAgo(mostRecent.recordedAt) : "No data yet"}
+        {mostRecent && !isLive && <span className="tm-offline-label"> · Offline</span>}
+      </span>
       {pump.requiresManualRestart && (
         <span className="tm-card-sub" style={{ color: "#B5533C" }}>
           Stopped itself (not by a command from here) — won&apos;t auto-restart until you tap Start
