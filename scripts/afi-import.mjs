@@ -109,12 +109,27 @@ function ddmmyyyyToIso(d) {
   return `${yyyy}-${mm.padStart(2, "0")}-${dd.padStart(2, "0")}`;
 }
 
-async function importCraigReport(source, found) {
-  const { exportDir, groupMap } = source;
-  const date = `${found.ts.getFullYear()}-${String(found.ts.getMonth() + 1).padStart(2, "0")}-${String(found.ts.getDate()).padStart(2, "0")}`;
-  console.log(`\nCraig Report: ${found.file} -> date ${date}`);
+// Groups 3 (Burnview C), 4 (Everfair EA) and 71 (Everfair Hospital) only ever
+// exist in the Burnview/Everfair groupMap — Stockton's own exports never
+// contain them. Since 2026-12-11, AFI has been misconfigured and drops
+// Burnview/Everfair's Craig Report into Stockton's export folder instead of
+// its own (and may keep doing this until AFI's export settings are fixed), so
+// a file's *folder* can no longer be trusted — only its content tells you
+// which farm system it's really from.
+const BURNVIEW_ONLY_GROUPS = new Set([3, 4, 71]);
 
-  const text = readFileSync(join(exportDir, found.file), "utf-8");
+function isBurnviewCraigReport(dir, filename) {
+  const text = readFileSync(join(dir, filename), "utf-8");
+  const lines = text.split(/\r?\n/).slice(3).filter((l) => l.trim());
+  return lines.some((line) => BURNVIEW_ONLY_GROUPS.has(Number(line.split(",")[2])));
+}
+
+async function importCraigReport(source, found, dir = source.exportDir) {
+  const { groupMap } = source;
+  const date = `${found.ts.getFullYear()}-${String(found.ts.getMonth() + 1).padStart(2, "0")}-${String(found.ts.getDate()).padStart(2, "0")}`;
+  console.log(`\nCraig Report: ${found.file} (in ${dir}) -> date ${date}`);
+
+  const text = readFileSync(join(dir, found.file), "utf-8");
   const lines = text.split(/\r?\n/).slice(3).filter((l) => l.trim());
 
   const byGroup = {}; // grp -> { count, yieldSum, yieldN, weightSum, weightN, feedSum, feedN, dimSum, dimN }
@@ -252,15 +267,24 @@ async function main() {
   }
   const state = loadState();
 
+  // Collect Craig Report candidates from BOTH export folders up front, so a
+  // misdirected file is found and classified by content no matter which
+  // folder it landed in (see isBurnviewCraigReport above).
+  const allCraigCandidates = SOURCES.flatMap((s) =>
+    allFiles(s.exportDir, "Craig Report").map((f) => ({ ...f, dir: s.exportDir }))
+  );
+
   for (const source of sources) {
     console.log(`\n=== ${source.name} — folder: ${source.exportDir} ===`);
     const s = (state[source.key] ??= {});
 
-    const craigFiles = allFiles(source.exportDir, "Craig Report")
-      .filter((f) => !s.craigReport || f.ts.getTime() > s.craigReport);
+    const craigFiles = allCraigCandidates
+      .filter((f) => !s.craigReport || f.ts.getTime() > s.craigReport)
+      .filter((f) => (isBurnviewCraigReport(f.dir, f.file) ? "burnview" : "stockton") === source.key)
+      .sort((a, b) => a.ts.getTime() - b.ts.getTime());
     if (!craigFiles.length) console.log("No new Craig Report files.");
     for (const found of craigFiles) {
-      await importCraigReport(source, found);
+      await importCraigReport(source, found, found.dir);
       s.craigReport = found.ts.getTime();
       saveState(state);
     }
