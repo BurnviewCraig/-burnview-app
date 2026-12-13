@@ -265,8 +265,6 @@ a:visited { color: var(--ink); }
 /* Telemetry / pump monitoring */
 .tm-card { border: 1px solid var(--paper-deep); border-radius: 10px; padding: 10px; background: var(--card); display: flex; flex-direction: column; gap: 8px; }
 .tm-card-head { display: flex; align-items: center; gap: 6px; }
-.tm-farm-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 18px 0; }
-.tm-farm-head .field-label { padding: 0; }
 .tm-status-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: var(--ink-soft); }
 .tm-status-dot.live { background: var(--normal); }
 .tm-status-dot.stale { background: var(--flagged); }
@@ -296,7 +294,6 @@ a:visited { color: var(--ink); }
 .tm-pivot-sensor-value { font-size: 13px; font-weight: 700; }
 .tm-pivot-pump-box { border: 1px solid var(--paper-deep); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; background: var(--paper); }
 .tm-pivot-pump-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.tm-pump-btn.schedule { background: var(--ink-soft); flex: 0 0 auto; padding: 8px 10px; }
 .tm-ruraflex-row { display: flex; gap: 6px; flex-wrap: wrap; }
 .tm-ruraflex-chip { font-size: 10.5px; font-weight: 700; padding: 4px 8px; border-radius: 10px; border: 1px solid var(--paper-deep); background: var(--card); color: var(--ink-soft); cursor: pointer; }
 .tm-ruraflex-chip.on { background: var(--normal); border-color: var(--normal); color: #fff; }

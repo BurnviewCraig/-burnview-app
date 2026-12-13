@@ -56,11 +56,13 @@ export default function MonitoringPage() {
   const { data, loading, refetch } = useApi<{ devices: TelemetryDevice[] }>("/api/telemetry-devices");
   const devices = data?.devices ?? [];
   const [configuring, setConfiguring] = useState<TelemetryDevice | null>(null);
-  // Which farm's schedules sheet is open, and which pump (if any) to default
-  // its "Pump" selector to — set either from a farm's own Settings icon (no
-  // default) or a pump card's quick Schedule button (defaults to that pump,
-  // but every pump on the farm is still selectable, see ScheduleSection).
-  const [scheduling, setScheduling] = useState<{ farmId: string; farmName: string; defaultPumpId: string | null } | null>(null);
+  // One global schedule manager (every pump, across every farm) opened from
+  // the page's own Settings icon — not per-farm, not per-pump.
+  const [schedulesOpen, setSchedulesOpen] = useState(false);
+  // The small clock icon on a pump's own card instead opens a read-only-ish
+  // quick view of just that pump's schedules (toggle on/off only — creating
+  // or deleting a schedule only happens from the global manager above).
+  const [viewingSchedulesFor, setViewingSchedulesFor] = useState<Pump | null>(null);
 
   // Live monitoring, so keep pulling fresh readings/pump state on its own —
   // also what lets a Starting…/Stopping… label resolve into Running/Stopped
@@ -72,14 +74,16 @@ export default function MonitoringPage() {
   }, [refetch]);
 
   const byFarm = useMemo(() => {
-    const map = new Map<string, { farmId: string; farmName: string; devices: TelemetryDevice[] }>();
+    const map = new Map<string, { farmName: string; devices: TelemetryDevice[] }>();
     devices.forEach((d) => {
-      const g = map.get(d.farmId) ?? { farmId: d.farmId, farmName: d.farm?.name ?? "", devices: [] };
+      const g = map.get(d.farmId) ?? { farmName: d.farm?.name ?? "", devices: [] };
       g.devices.push(d);
       map.set(d.farmId, g);
     });
     return [...map.values()];
   }, [devices]);
+
+  const allPumps = devices.filter((d): d is TelemetryDevice & { pump: Pump } => !!d.pump).map((d) => d.pump);
 
   // Within a farm, devices tagged with the same pivotId are shown as one
   // consolidated pivot card instead of a separate tile each (the pump on
@@ -109,7 +113,15 @@ export default function MonitoringPage() {
   return (
     <AccessGate section="farm" title="Live monitoring">
       <div className="screen">
-        <Header title="Live monitoring" backHref="/farm/irrigation" />
+        <Header
+          title="Live monitoring"
+          backHref="/farm/irrigation"
+          action={
+            <button className="link-btn" onClick={() => setSchedulesOpen(true)} aria-label="Schedules">
+              <Settings2 size={18} strokeWidth={1.75} />
+            </button>
+          }
+        />
         {devices.length === 0 ? (
           <p className="ds-note" style={{ padding: "12px 18px" }}>
             No telemetry devices registered yet — add one in Settings → Telemetry devices.
@@ -118,16 +130,9 @@ export default function MonitoringPage() {
           <div style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
             {byFarm.map((f) => {
               const { pivotGroups, standalone } = groupPivots(f.devices);
-              const openSchedules = (defaultPumpId: string | null) =>
-                setScheduling({ farmId: f.farmId, farmName: f.farmName, defaultPumpId });
               return (
                 <div key={f.farmName}>
-                  <div className="tm-farm-head">
-                    <p className="field-label">{f.farmName}</p>
-                    <button className="link-btn" onClick={() => openSchedules(null)} aria-label={`${f.farmName} settings`}>
-                      <Settings2 size={15} strokeWidth={1.75} />
-                    </button>
-                  </div>
+                  <p className="field-label" style={{ padding: "10px 18px 0" }}>{f.farmName}</p>
                   <div className="irrigation-grid">
                     {pivotGroups.map(([pivotId, g]) => (
                       <PivotCard
@@ -136,7 +141,7 @@ export default function MonitoringPage() {
                         devices={g.devices}
                         onChanged={refetch}
                         onConfigure={setConfiguring}
-                        onSchedule={(d) => openSchedules(d.pump?.id ?? null)}
+                        onSchedule={(d) => d.pump && setViewingSchedulesFor(d.pump)}
                       />
                     ))}
                     {standalone.map((d) => (
@@ -145,7 +150,7 @@ export default function MonitoringPage() {
                         device={d}
                         onChanged={refetch}
                         onConfigure={() => setConfiguring(d)}
-                        onSchedule={() => openSchedules(d.pump?.id ?? null)}
+                        onSchedule={() => d.pump && setViewingSchedulesFor(d.pump)}
                       />
                     ))}
                   </div>
@@ -165,12 +170,18 @@ export default function MonitoringPage() {
         />
       )}
 
-      {scheduling && (
+      {schedulesOpen && (
         <SchedulesSheet
-          farmName={scheduling.farmName}
-          farmPumps={devices.filter((d): d is TelemetryDevice & { pump: Pump } => !!d.pump && d.farmId === scheduling.farmId).map((d) => d.pump)}
-          defaultPumpId={scheduling.defaultPumpId}
-          onClose={() => setScheduling(null)}
+          allPumps={allPumps}
+          onClose={() => setSchedulesOpen(false)}
+          onChanged={refetch}
+        />
+      )}
+
+      {viewingSchedulesFor && (
+        <PumpSchedulesQuickView
+          pump={viewingSchedulesFor}
+          onClose={() => setViewingSchedulesFor(null)}
           onChanged={refetch}
         />
       )}
@@ -201,6 +212,11 @@ function DeviceCard({ device, onChanged, onConfigure, onSchedule }: { device: Te
       <div className="tm-card-head">
         <span className={`tm-status-dot${mostRecent ? (isLive ? " live" : " stale") : ""}`} />
         <span className="tm-card-name" title={device.name}>{device.name}</span>
+        {device.pump && (
+          <button className="link-btn" onClick={onSchedule} aria-label={`${device.name} schedules`}>
+            <Clock size={15} strokeWidth={1.75} />
+          </button>
+        )}
         <button className="link-btn" onClick={onConfigure} aria-label={`Configure ${device.name}`}>
           <Settings2 size={15} strokeWidth={1.75} />
         </button>
@@ -240,9 +256,6 @@ function DeviceCard({ device, onChanged, onConfigure, onSchedule }: { device: Te
               <Play size={13} /> Start
             </button>
           )}
-          <button className="tm-pump-btn schedule" onClick={onSchedule}>
-            <Clock size={13} /> Schedule
-          </button>
         </div>
       )}
     </div>
@@ -338,9 +351,14 @@ function PumpBox({ device, onChanged, onConfigure, onSchedule }: { device: Telem
         <span className={`tm-pump-state ${pumpStateClass(pump)}`}>
           {pump.pendingCommand ? pumpStateLabel(pump) : pump.running ? "Pump running" : "Pump stopped"}
         </span>
-        <button className="link-btn" onClick={onConfigure} aria-label={`Configure ${device.name}`}>
-          <Settings2 size={13} strokeWidth={1.75} />
-        </button>
+        <div style={{ display: "flex", gap: 6 }}>
+          <button className="link-btn" onClick={onSchedule} aria-label={`${device.name} schedules`}>
+            <Clock size={13} strokeWidth={1.75} />
+          </button>
+          <button className="link-btn" onClick={onConfigure} aria-label={`Configure ${device.name}`}>
+            <Settings2 size={13} strokeWidth={1.75} />
+          </button>
+        </div>
       </div>
       {latestEntries.map((e) => (
         <span key={e.metric} className="tm-card-sub">{metricLabel(e.metric)}: {formatValue(e.metric, e.value)}</span>
@@ -364,9 +382,6 @@ function PumpBox({ device, onChanged, onConfigure, onSchedule }: { device: Telem
             <Play size={13} /> Start
           </button>
         )}
-        <button className="tm-pump-btn schedule" onClick={onSchedule}>
-          <Clock size={13} /> Schedule
-        </button>
       </div>
     </div>
   );
@@ -627,12 +642,8 @@ function TriggerSection({
   );
 }
 
-function ScheduleSection({
-  pumpOptions, schedules, refetch, defaultPumpId,
-}: {
-  pumpOptions: Pump[]; schedules: PumpSchedule[]; refetch: () => void; defaultPumpId?: string | null;
-}) {
-  const [pumpId, setPumpId] = useState(defaultPumpId ?? pumpOptions[0]?.id ?? "");
+function ScheduleSection({ pumpOptions, schedules, refetch }: { pumpOptions: Pump[]; schedules: PumpSchedule[]; refetch: () => void }) {
+  const [pumpId, setPumpId] = useState(pumpOptions[0]?.id ?? "");
   const [name, setName] = useState("");
   const [startTime, setStartTime] = useState("06:00");
   const [hasEndTime, setHasEndTime] = useState(false);
@@ -719,17 +730,11 @@ function ScheduleSection({
   );
 }
 
-// Opened either from a farm's own Settings icon, or from a pump card's
-// quick Schedule button (which just pre-selects that pump via defaultPumpId
-// — every pump on the farm is still choosable here, so a schedule created
-// from one pump's card can just as easily be assigned to another).
-function SchedulesSheet({
-  farmName, farmPumps, defaultPumpId, onClose, onChanged,
-}: {
-  farmName: string; farmPumps: Pump[]; defaultPumpId: string | null; onClose: () => void; onChanged: () => void;
-}) {
-  const farmId = farmPumps[0]?.farmId;
-  const { data, refetch } = useApi<{ schedules: PumpSchedule[] }>(farmId ? `/api/pump-schedules?farmId=${farmId}` : null);
+// Opened from Live monitoring's own Settings icon (not per-farm, not
+// per-pump) — every pump across every farm is selectable here, since this is
+// the one place schedules actually get created, named, and assigned.
+function SchedulesSheet({ allPumps, onClose, onChanged }: { allPumps: Pump[]; onClose: () => void; onChanged: () => void }) {
+  const { data, refetch } = useApi<{ schedules: PumpSchedule[] }>("/api/pump-schedules");
   const schedules = data?.schedules ?? [];
 
   const [mounted, setMounted] = useState(false);
@@ -745,16 +750,64 @@ function SchedulesSheet({
     <div className="detail-sheet-overlay" onClick={onClose}>
       <div className="detail-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="ds-head">
-          <h2>{farmName} schedules</h2>
+          <h2>Schedules</h2>
           <button className="close" onClick={onClose} aria-label="Close"><X size={18} /></button>
         </div>
-        {farmPumps.length === 0 ? (
+        {allPumps.length === 0 ? (
           <p className="ds-note" style={{ marginTop: 14 }}>
-            No pump registered on this farm yet, so there&apos;s nothing to schedule — register one in
+            No pump registered yet, so there&apos;s nothing to schedule — register one in
             Settings → Telemetry devices first.
           </p>
         ) : (
-          <ScheduleSection pumpOptions={farmPumps} schedules={schedules} refetch={refetchAll} defaultPumpId={defaultPumpId} />
+          <ScheduleSection pumpOptions={allPumps} schedules={schedules} refetch={refetchAll} />
+        )}
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+// Opened from the small clock icon on a pump's own card — just this pump's
+// already-created schedules (made in SchedulesSheet above), toggle on/off
+// only. No add/remove form here on purpose: creating or deleting a schedule
+// always happens from the one global manager, this is just a quick look at
+// what's already pointed at this particular pump.
+function PumpSchedulesQuickView({ pump, onClose, onChanged }: { pump: Pump; onClose: () => void; onChanged: () => void }) {
+  const { data, refetch } = useApi<{ schedules: PumpSchedule[] }>(`/api/pump-schedules?pumpId=${pump.id}`);
+  const schedules = data?.schedules ?? [];
+
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  if (!mounted) return null;
+
+  const toggleEnabled = async (s: PumpSchedule) => {
+    await fetch(`/api/pump-schedules/${s.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: !s.enabled }) });
+    refetch();
+    onChanged();
+  };
+
+  return createPortal(
+    <div className="detail-sheet-overlay" onClick={onClose}>
+      <div className="detail-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="ds-head">
+          <h2>{pump.name} schedules</h2>
+          <button className="close" onClick={onClose} aria-label="Close"><X size={18} /></button>
+        </div>
+        {schedules.length === 0 ? (
+          <p className="ds-note" style={{ marginTop: 14 }}>No schedule set — runs at all hours.</p>
+        ) : (
+          <div className="field" style={{ marginTop: 14 }}>
+            {schedules.map((s) => (
+              <div key={s.id} className="settings-row">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span className="mr-sub">
+                    {s.name} · {s.startTime}{s.endTime ? `–${s.endTime}` : " (stops itself)"} · {s.daysOfWeek.map((d) => DAY_LABELS[d]).join("/")}
+                  </span>
+                  <button className="link-btn" onClick={() => toggleEnabled(s)}>{s.enabled ? "On" : "Off"}</button>
+                </div>
+              </div>
+            ))}
+          </div>
         )}
       </div>
     </div>,
