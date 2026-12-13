@@ -494,15 +494,41 @@ export type PumpTrigger = {
   sortOrder: number;
 };
 
-export type PumpSchedule = {
+export type ScheduleTrigger = {
   id: string;
-  pumpId: string;
-  name: string;
-  startTime: string;
-  endTime: string | null;
-  daysOfWeek: number[];
-  enabled: boolean;
+  groupId: string;
+  action: PumpCommandAction;
+  time: string;
   sortOrder: number;
+};
+
+export type ScheduleGroup = {
+  id: string;
+  scheduleId: string;
+  enabled: boolean;
+  daysOfWeek: number[];
+  months: number[];
+  sortOrder: number;
+  triggers: ScheduleTrigger[];
+};
+
+// A SchedulePump as returned nested under a Schedule (see ScheduleWithLinks)
+// — includes the linked pump's name for display in the schedule editor.
+export type SchedulePumpLink = {
+  id: string;
+  scheduleId: string;
+  pumpId: string;
+  enabled: boolean;
+  pump: { id: string; name: string };
+};
+
+export type ScheduleWithLinks = {
+  id: string;
+  farmId: string;
+  name: string;
+  sortOrder: number;
+  groups: ScheduleGroup[];
+  pumps: SchedulePumpLink[];
 };
 
 export type RuraflexSeason = "HIGH_DEMAND" | "LOW_DEMAND";

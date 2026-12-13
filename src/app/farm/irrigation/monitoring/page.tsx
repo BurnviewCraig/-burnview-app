@@ -2,16 +2,31 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Settings2, Trash2, X, Play, Square, Clock } from "lucide-react";
+import { Settings2, Trash2, X, Play, Square, Clock, Pencil } from "lucide-react";
 import { Header } from "@/components/Header";
 import { Spinner } from "@/components/Spinner";
 import { AccessGate } from "@/components/AccessGate";
 import { TankGauge } from "@/components/TankGauge";
 import { useApi } from "@/lib/useApi";
-import type { Pump, PumpRuraflexMode, PumpSchedule, PumpTrigger, TelemetryDevice, TriggerComparison, PumpCommandAction } from "@/lib/types";
+import type { Pump, PumpRuraflexMode, ScheduleWithLinks, SchedulePumpLink, PumpTrigger, TelemetryDevice, TriggerComparison, PumpCommandAction } from "@/lib/types";
 
 const METRIC_SUGGESTIONS = ["level_pct", "pressure_bar"];
 const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+// A compact one-line summary of a schedule's groups/triggers for the
+// per-pump quick view, e.g. "Start 06:00, Stop 18:00 (every day, every
+// month)" or, for a seasonal schedule, one clause per group joined by " · ".
+function scheduleSummary(s: ScheduleWithLinks): string {
+  return s.groups
+    .map((g) => {
+      const times = g.triggers.map((t) => `${t.action === "START" ? "Start" : "Stop"} ${t.time}`).join(", ") || "no times set";
+      const days = g.daysOfWeek.length ? g.daysOfWeek.map((d) => DAY_LABELS[d]).join("/") : "every day";
+      const months = g.months.length ? g.months.map((m) => MONTH_LABELS[m - 1]).join("/") : "every month";
+      return `${times} (${days}, ${months})${g.enabled ? "" : " [group off]"}`;
+    })
+    .join(" · ");
+}
 
 function timeAgo(iso: string): string {
   const ms = Date.now() - new Date(iso).getTime();
@@ -446,8 +461,6 @@ function DeviceConfigSheet({
 
   const { data: triggersData, refetch: refetchTriggers } = useApi<{ triggers: PumpTrigger[] }>(`/api/pump-triggers?farmId=${device.farmId}`);
   const triggers = triggersData?.triggers ?? [];
-  const { data: schedulesData, refetch: refetchSchedules } = useApi<{ schedules: PumpSchedule[] }>(`/api/pump-schedules?farmId=${device.farmId}`);
-  const schedules = schedulesData?.schedules ?? [];
 
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -465,20 +478,17 @@ function DeviceConfigSheet({
 
         {farmPumps.length === 0 ? (
           <p className="ds-note" style={{ marginTop: 14 }}>
-            No pump registered on this farm yet, so there&apos;s nothing to trigger or schedule — register one in
+            No pump registered on this farm yet, so there&apos;s nothing to trigger on — register one in
             Settings → Telemetry devices first.
           </p>
         ) : (
-          <>
-            <TriggerSection
-              deviceOptions={farmDevices}
-              pumpOptions={farmPumps}
-              defaultDeviceId={device.id}
-              triggers={triggers}
-              refetch={refetchTriggers}
-            />
-            <ScheduleSection pumpOptions={farmPumps} schedules={schedules} refetch={refetchSchedules} />
-          </>
+          <TriggerSection
+            deviceOptions={farmDevices}
+            pumpOptions={farmPumps}
+            defaultDeviceId={device.id}
+            triggers={triggers}
+            refetch={refetchTriggers}
+          />
         )}
       </div>
     </div>,
@@ -642,100 +652,15 @@ function TriggerSection({
   );
 }
 
-function ScheduleSection({ pumpOptions, schedules, refetch }: { pumpOptions: Pump[]; schedules: PumpSchedule[]; refetch: () => void }) {
-  const [pumpId, setPumpId] = useState(pumpOptions[0]?.id ?? "");
-  const [name, setName] = useState("");
-  const [startTime, setStartTime] = useState("06:00");
-  const [hasEndTime, setHasEndTime] = useState(false);
-  const [endTime, setEndTime] = useState("18:00");
-  const [days, setDays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6]);
-  const [saving, setSaving] = useState(false);
-
-  const toggleDay = (d: number) => setDays((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d].sort()));
-
-  const add = async () => {
-    if (!name.trim() || !pumpId) return;
-    setSaving(true);
-    await fetch("/api/pump-schedules", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pumpId, name: name.trim(), startTime, endTime: hasEndTime ? endTime : null, daysOfWeek: days }),
-    });
-    setSaving(false);
-    setName("");
-    refetch();
-  };
-
-  const toggleEnabled = async (s: PumpSchedule) => {
-    await fetch(`/api/pump-schedules/${s.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: !s.enabled }) });
-    refetch();
-  };
-
-  const remove = async (id: string) => {
-    await fetch(`/api/pump-schedules/${id}`, { method: "DELETE" });
-    refetch();
-  };
-
-  return (
-    <div className="field" style={{ marginTop: 16 }}>
-      <span className="field-label">Schedules</span>
-      {schedules.length === 0 && <p className="ds-note">No preset schedules yet.</p>}
-      {schedules.map((s) => {
-        const p = pumpOptions.find((x) => x.id === s.pumpId);
-        return (
-          <div key={s.id} className="settings-row">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span className="mr-sub">
-                {p?.name ?? "pump"} · {s.name} · {s.startTime}{s.endTime ? `–${s.endTime}` : " (stops itself)"} · {s.daysOfWeek.map((d) => DAY_LABELS[d]).join("/")}
-              </span>
-              <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                <button className="link-btn" onClick={() => toggleEnabled(s)}>{s.enabled ? "On" : "Off"}</button>
-                <button className="link-btn" onClick={() => remove(s.id)} aria-label="Remove schedule"><Trash2 size={14} strokeWidth={1.75} /></button>
-              </div>
-            </div>
-          </div>
-        );
-      })}
-
-      <label className="field" style={{ marginTop: 8 }}>
-        <span className="field-label">Pump</span>
-        <select className="field-input small" value={pumpId} onChange={(e) => setPumpId(e.target.value)}>
-          {pumpOptions.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
-      </label>
-      <label className="field">
-        <span className="field-label">Schedule name</span>
-        <input className="field-input small" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Rural Flex Green only" />
-      </label>
-      <div style={{ display: "flex", gap: 8 }}>
-        <label className="field" style={{ flex: 1 }}>
-          <span className="field-label">Start</span>
-          <input className="field-input small" type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} />
-        </label>
-        <label className="field" style={{ flex: 1 }}>
-          <span className="field-label">End</span>
-          <input className="field-input small" type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} disabled={!hasEndTime} />
-        </label>
-      </div>
-      <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11.5 }}>
-        <input type="checkbox" checked={hasEndTime} onChange={(e) => setHasEndTime(e.target.checked)} />
-        Force a stop time (leave unticked if it stops itself, e.g. a pivot hitting its end-of-travel switch)
-      </label>
-      <div className="chip-wrap">
-        {DAY_LABELS.map((lbl, i) => (
-          <button key={i} type="button" className={`paddock-chip fert-chip${days.includes(i) ? " on" : ""}`} onClick={() => toggleDay(i)}>{lbl}</button>
-        ))}
-      </div>
-      <button className="save-btn small" onClick={add} disabled={saving || !name.trim() || !pumpId} style={{ marginTop: 8 }}>{saving ? "Adding…" : "Add schedule"}</button>
-    </div>
-  );
-}
-
-// Opened from Live monitoring's own Settings icon (not per-farm, not
-// per-pump) — every pump across every farm is selectable here, since this is
-// the one place schedules actually get created, named, and assigned.
+// Opened from Live monitoring's own Settings icon — every pump across every
+// farm is linkable here, since this is the one place schedules get created,
+// named and assigned. Lists existing schedules (name + which pumps they're
+// linked to) with Edit/Delete, plus "+ Add schedule"; the actual
+// create/edit form is ScheduleEditorSheet below.
 function SchedulesSheet({ allPumps, onClose, onChanged }: { allPumps: Pump[]; onClose: () => void; onChanged: () => void }) {
-  const { data, refetch } = useApi<{ schedules: PumpSchedule[] }>("/api/pump-schedules");
+  const { data, refetch } = useApi<{ schedules: ScheduleWithLinks[] }>("/api/schedules");
   const schedules = data?.schedules ?? [];
+  const [editing, setEditing] = useState<ScheduleWithLinks | "new" | null>(null);
 
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -745,6 +670,25 @@ function SchedulesSheet({ allPumps, onClose, onChanged }: { allPumps: Pump[]; on
     refetch();
     onChanged();
   };
+
+  const remove = async (id: string) => {
+    await fetch(`/api/schedules/${id}`, { method: "DELETE" });
+    refetchAll();
+  };
+
+  if (editing) {
+    return (
+      <ScheduleEditorSheet
+        schedule={editing === "new" ? null : editing}
+        allPumps={allPumps}
+        onClose={() => setEditing(null)}
+        onSaved={() => {
+          setEditing(null);
+          refetchAll();
+        }}
+      />
+    );
+  }
 
   return createPortal(
     <div className="detail-sheet-overlay" onClick={onClose}>
@@ -759,7 +703,25 @@ function SchedulesSheet({ allPumps, onClose, onChanged }: { allPumps: Pump[]; on
             Settings → Telemetry devices first.
           </p>
         ) : (
-          <ScheduleSection pumpOptions={allPumps} schedules={schedules} refetch={refetchAll} />
+          <>
+            {schedules.length === 0 && <p className="ds-note" style={{ marginTop: 14 }}>No schedules yet.</p>}
+            <div className="field" style={{ marginTop: 14 }}>
+              {schedules.map((s) => (
+                <div key={s.id} className="settings-row">
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span className="mr-sub">
+                      {s.name} · linked to {s.pumps.length ? s.pumps.map((p) => p.pump.name).join(", ") : "no pumps"}
+                    </span>
+                    <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                      <button className="link-btn" onClick={() => setEditing(s)} aria-label={`Edit ${s.name}`}><Pencil size={14} strokeWidth={1.75} /></button>
+                      <button className="link-btn" onClick={() => remove(s.id)} aria-label={`Delete ${s.name}`}><Trash2 size={14} strokeWidth={1.75} /></button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <button className="save-btn small" onClick={() => setEditing("new")} style={{ marginTop: 8 }}>+ Add schedule</button>
+          </>
         )}
       </div>
     </div>,
@@ -767,21 +729,165 @@ function SchedulesSheet({ allPumps, onClose, onChanged }: { allPumps: Pump[]; on
   );
 }
 
-// Opened from the small clock icon on a pump's own card — just this pump's
-// already-created schedules (made in SchedulesSheet above), toggle on/off
-// only. No add/remove form here on purpose: creating or deleting a schedule
-// always happens from the one global manager, this is just a quick look at
-// what's already pointed at this particular pump.
-function PumpSchedulesQuickView({ pump, onClose, onChanged }: { pump: Pump; onClose: () => void; onChanged: () => void }) {
-  const { data, refetch } = useApi<{ schedules: PumpSchedule[] }>(`/api/pump-schedules?pumpId=${pump.id}`);
-  const schedules = data?.schedules ?? [];
+type EditableTrigger = { action: PumpCommandAction; time: string };
+type EditableGroup = { enabled: boolean; daysOfWeek: number[]; months: number[]; triggers: EditableTrigger[] };
+
+// The create/edit form for one schedule — name, which pumps can use it, and
+// one or more Recurring Groups, each with its own days/months filter and
+// its own list of Start/Stop times. Several groups is what lets one named
+// schedule cover a whole Ruraflex tariff (different windows in different
+// seasons) rather than needing a separate schedule per season.
+function ScheduleEditorSheet({
+  schedule, allPumps, onClose, onSaved,
+}: {
+  schedule: ScheduleWithLinks | null; allPumps: Pump[]; onClose: () => void; onSaved: () => void;
+}) {
+  const [name, setName] = useState(schedule?.name ?? "");
+  const [pumpIds, setPumpIds] = useState<string[]>(schedule?.pumps.map((p) => p.pumpId) ?? []);
+  const [groups, setGroups] = useState<EditableGroup[]>(
+    schedule?.groups.map((g) => ({
+      enabled: g.enabled,
+      daysOfWeek: g.daysOfWeek,
+      months: g.months,
+      triggers: g.triggers.map((t) => ({ action: t.action, time: t.time })),
+    })) ?? [{ enabled: true, daysOfWeek: [], months: [], triggers: [{ action: "START", time: "06:00" }, { action: "STOP", time: "18:00" }] }]
+  );
+  const [saving, setSaving] = useState(false);
 
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   if (!mounted) return null;
 
-  const toggleEnabled = async (s: PumpSchedule) => {
-    await fetch(`/api/pump-schedules/${s.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: !s.enabled }) });
+  const togglePump = (id: string) => setPumpIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+
+  const updateGroup = (i: number, patch: Partial<EditableGroup>) => setGroups((prev) => prev.map((g, idx) => (idx === i ? { ...g, ...patch } : g)));
+  const addGroup = () => setGroups((prev) => [...prev, { enabled: true, daysOfWeek: [], months: [], triggers: [{ action: "START", time: "06:00" }] }]);
+  const removeGroup = (i: number) => setGroups((prev) => prev.filter((_, idx) => idx !== i));
+
+  const updateTrigger = (gi: number, ti: number, patch: Partial<EditableTrigger>) =>
+    setGroups((prev) => prev.map((g, idx) => (idx !== gi ? g : { ...g, triggers: g.triggers.map((t, j) => (j === ti ? { ...t, ...patch } : t)) })));
+  const addTrigger = (gi: number) =>
+    setGroups((prev) => prev.map((g, idx) => (idx !== gi ? g : { ...g, triggers: [...g.triggers, { action: "START" as PumpCommandAction, time: "06:00" }] })));
+  const removeTrigger = (gi: number, ti: number) =>
+    setGroups((prev) => prev.map((g, idx) => (idx !== gi ? g : { ...g, triggers: g.triggers.filter((_, j) => j !== ti) })));
+
+  const toggleDay = (gi: number, d: number) => {
+    const current = groups[gi].daysOfWeek;
+    updateGroup(gi, { daysOfWeek: current.includes(d) ? current.filter((x) => x !== d) : [...current, d].sort((a, b) => a - b) });
+  };
+  const toggleMonth = (gi: number, m: number) => {
+    const current = groups[gi].months;
+    updateGroup(gi, { months: current.includes(m) ? current.filter((x) => x !== m) : [...current, m].sort((a, b) => a - b) });
+  };
+
+  const save = async () => {
+    if (!name.trim() || !groups.length) return;
+    setSaving(true);
+    const farmId = allPumps.find((p) => pumpIds.includes(p.id))?.farmId ?? allPumps[0]?.farmId ?? "";
+    const body = JSON.stringify({ farmId, name: name.trim(), pumpIds, groups });
+    if (schedule) {
+      await fetch(`/api/schedules/${schedule.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body });
+    } else {
+      await fetch("/api/schedules", { method: "POST", headers: { "Content-Type": "application/json" }, body });
+    }
+    setSaving(false);
+    onSaved();
+  };
+
+  return createPortal(
+    <div className="detail-sheet-overlay" onClick={onClose}>
+      <div className="detail-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="ds-head">
+          <h2>{schedule ? "Edit schedule" : "Add schedule"}</h2>
+          <button className="close" onClick={onClose} aria-label="Close"><X size={18} /></button>
+        </div>
+
+        <label className="field" style={{ marginTop: 14 }}>
+          <span className="field-label">Name</span>
+          <input className="field-input small" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Ruraflex Green only" />
+        </label>
+
+        <div className="field" style={{ marginTop: 10 }}>
+          <span className="field-label">Pumps that can use this schedule</span>
+          <div className="chip-wrap">
+            {allPumps.map((p) => (
+              <button key={p.id} type="button" className={`paddock-chip fert-chip${pumpIds.includes(p.id) ? " on" : ""}`} onClick={() => togglePump(p.id)}>{p.name}</button>
+            ))}
+          </div>
+        </div>
+
+        {groups.map((g, gi) => (
+          <div key={gi} className="field" style={{ marginTop: 14, border: "1px solid var(--paper-deep)", borderRadius: 10, padding: 10 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span className="field-label">Group {gi + 1}</span>
+              <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                <button className="link-btn" onClick={() => updateGroup(gi, { enabled: !g.enabled })}>{g.enabled ? "On" : "Off"}</button>
+                {groups.length > 1 && (
+                  <button className="link-btn" onClick={() => removeGroup(gi)} aria-label="Remove group"><Trash2 size={14} strokeWidth={1.75} /></button>
+                )}
+              </div>
+            </div>
+
+            {g.triggers.map((t, ti) => (
+              <div key={ti} style={{ display: "flex", gap: 8, marginTop: 8, alignItems: "center" }}>
+                <select className="field-input small" value={t.action} onChange={(e) => updateTrigger(gi, ti, { action: e.target.value as PumpCommandAction })} style={{ width: 90 }}>
+                  <option value="START">Start</option>
+                  <option value="STOP">Stop</option>
+                </select>
+                <input className="field-input small" type="time" value={t.time} onChange={(e) => updateTrigger(gi, ti, { time: e.target.value })} style={{ flex: 1 }} />
+                {g.triggers.length > 1 && (
+                  <button className="link-btn" onClick={() => removeTrigger(gi, ti)} aria-label="Remove time"><Trash2 size={14} strokeWidth={1.75} /></button>
+                )}
+              </div>
+            ))}
+            <button className="link-btn" onClick={() => addTrigger(gi)} style={{ marginTop: 6 }}>+ Add start/stop time</button>
+
+            <div style={{ marginTop: 10 }}>
+              <span className="field-label">Days (none picked = every day)</span>
+              <div className="chip-wrap">
+                {DAY_LABELS.map((lbl, i) => (
+                  <button key={i} type="button" className={`paddock-chip fert-chip${g.daysOfWeek.includes(i) ? " on" : ""}`} onClick={() => toggleDay(gi, i)}>{lbl}</button>
+                ))}
+              </div>
+            </div>
+
+            <div style={{ marginTop: 10 }}>
+              <span className="field-label">Months (none picked = every month)</span>
+              <div className="chip-wrap">
+                {MONTH_LABELS.map((lbl, i) => (
+                  <button key={i} type="button" className={`paddock-chip fert-chip${g.months.includes(i + 1) ? " on" : ""}`} onClick={() => toggleMonth(gi, i + 1)}>{lbl}</button>
+                ))}
+              </div>
+            </div>
+          </div>
+        ))}
+
+        <button className="link-btn" onClick={addGroup} style={{ marginTop: 10 }}>+ Add group</button>
+
+        <button className="save-btn small" onClick={save} disabled={saving || !name.trim() || !groups.length} style={{ marginTop: 14 }}>
+          {saving ? "Saving…" : "Save schedule"}
+        </button>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+// Opened from the small clock icon on a pump's own card — just this pump's
+// already-linked schedules (linked from ScheduleEditorSheet above), toggle
+// on/off only. No add/remove/edit here on purpose: that always happens from
+// the one global manager, this is just a quick look at what's already
+// pointed at this particular pump.
+function PumpSchedulesQuickView({ pump, onClose, onChanged }: { pump: Pump; onClose: () => void; onChanged: () => void }) {
+  const { data, refetch } = useApi<{ schedules: ScheduleWithLinks[] }>(`/api/schedules?farmId=${pump.farmId}`);
+  const schedules = (data?.schedules ?? []).filter((s) => s.pumps.some((p) => p.pumpId === pump.id));
+
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  if (!mounted) return null;
+
+  const toggleEnabled = async (link: SchedulePumpLink) => {
+    await fetch(`/api/schedule-pumps/${link.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: !link.enabled }) });
     refetch();
     onChanged();
   };
@@ -797,16 +903,17 @@ function PumpSchedulesQuickView({ pump, onClose, onChanged }: { pump: Pump; onCl
           <p className="ds-note" style={{ marginTop: 14 }}>No schedule set — runs at all hours.</p>
         ) : (
           <div className="field" style={{ marginTop: 14 }}>
-            {schedules.map((s) => (
-              <div key={s.id} className="settings-row">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span className="mr-sub">
-                    {s.name} · {s.startTime}{s.endTime ? `–${s.endTime}` : " (stops itself)"} · {s.daysOfWeek.map((d) => DAY_LABELS[d]).join("/")}
-                  </span>
-                  <button className="link-btn" onClick={() => toggleEnabled(s)}>{s.enabled ? "On" : "Off"}</button>
+            {schedules.map((s) => {
+              const link = s.pumps.find((p) => p.pumpId === pump.id)!;
+              return (
+                <div key={s.id} className="settings-row">
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span className="mr-sub">{s.name} · {scheduleSummary(s)}</span>
+                    <button className="link-btn" onClick={() => toggleEnabled(link)}>{link.enabled ? "On" : "Off"}</button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
