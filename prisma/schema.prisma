@@ -1031,10 +1031,14 @@ enum TriggerComparison {
 // level BELOW 20% -> START, ABOVE 90% -> STOP) so it cycles on its own.
 // stableDelayMinutes debounces a noisy sensor: the crossing must hold for
 // that long before the action actually fires, not just appear in one
-// reading. respectRuraflex lets a START wait for a cheaper tariff band,
-// UNLESS the level also crosses overrideThreshold (a safety floor that
-// forces it regardless of tariff) — overrideThreshold is only meaningful
-// when respectRuraflex is true and is otherwise ignored.
+// reading. respectSchedule only ever gates a START (a STOP always fires
+// regardless — e.g. a tank hitting its overflow level stops the pump no
+// matter what): with it on, a START is held back while this pump has a
+// Schedule switched on (SchedulePump.enabled) that currently says "not a
+// running window", UNLESS the level also crosses overrideThreshold (a
+// safety floor that forces the start regardless) — overrideThreshold is
+// only meaningful when respectSchedule is true and is otherwise ignored. A
+// pump with no schedule switched on at all is never restricted by this.
 model PumpTrigger {
   id                 String            @id @default(cuid())
   pumpId             String
@@ -1045,7 +1049,7 @@ model PumpTrigger {
   action             PumpCommandAction
   stableDelayMinutes Int               @default(0)
   enabled            Boolean           @default(true)
-  respectRuraflex    Boolean           @default(false)
+  respectSchedule    Boolean           @default(false)
   overrideThreshold  Float?
   sortOrder          Int               @default(0)
   createdAt          DateTime          @default(now())
@@ -1139,9 +1143,9 @@ enum RuraflexPeriod {
 
 // One time band in the Ruraflex tariff structure — e.g. High demand season,
 // Weekday, 07:00-10:00 = PEAK. Kept editable (Settings) rather than
-// hardcoded since Eskom revises these periodically. A PumpTrigger with
-// respectRuraflex looks up "what period is it right now" by matching
-// today's season+day-type against these rows.
+// hardcoded since Eskom revises these periodically. Reference data only —
+// the actual automation reads it indirectly, via a Schedule the user builds
+// from these times (see Schedule's own comment), not directly at runtime.
 model RuraflexBand {
   id        String          @id @default(cuid())
   season    RuraflexSeason

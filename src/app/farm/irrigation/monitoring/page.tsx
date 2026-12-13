@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Settings2, Trash2, X, Play, Square, Clock, Pencil } from "lucide-react";
+import { Settings2, Trash2, X, Play, Square, Clock, Pencil, Zap } from "lucide-react";
 import { Header } from "@/components/Header";
 import { Spinner } from "@/components/Spinner";
 import { AccessGate } from "@/components/AccessGate";
@@ -78,6 +78,11 @@ export default function MonitoringPage() {
   // quick view of just that pump's schedules (toggle on/off only — creating
   // or deleting a schedule only happens from the global manager above).
   const [viewingSchedulesFor, setViewingSchedulesFor] = useState<Pump | null>(null);
+  // A pump's own Triggers icon — unlike schedules, this is full add/edit/
+  // delete right here (a trigger's "watch device" can be any device on the
+  // same farm, but which pump it controls is fixed to whichever pump you
+  // opened this from).
+  const [viewingTriggersFor, setViewingTriggersFor] = useState<Pump | null>(null);
 
   // Live monitoring, so keep pulling fresh readings/pump state on its own —
   // also what lets a Starting…/Stopping… label resolve into Running/Stopped
@@ -161,6 +166,7 @@ export default function MonitoringPage() {
                         onChanged={refetch}
                         onConfigure={setConfiguring}
                         onSchedule={(d) => d.pump && setViewingSchedulesFor(d.pump)}
+                        onTriggers={(d) => d.pump && setViewingTriggersFor(d.pump)}
                       />
                     ))}
                     {standalone.map((d) => (
@@ -170,6 +176,7 @@ export default function MonitoringPage() {
                         onChanged={refetch}
                         onConfigure={() => setConfiguring(d)}
                         onSchedule={() => d.pump && setViewingSchedulesFor(d.pump)}
+                        onTriggers={() => d.pump && setViewingTriggersFor(d.pump)}
                       />
                     ))}
                   </div>
@@ -183,7 +190,6 @@ export default function MonitoringPage() {
       {configuring && (
         <DeviceConfigSheet
           device={configuring}
-          allDevices={devices}
           onClose={() => setConfiguring(null)}
           onChanged={refetch}
         />
@@ -204,11 +210,24 @@ export default function MonitoringPage() {
           onChanged={refetch}
         />
       )}
+
+      {viewingTriggersFor && (
+        <PumpTriggersSheet
+          pump={viewingTriggersFor}
+          deviceOptions={devices.filter((d) => d.farmId === viewingTriggersFor.farmId)}
+          onClose={() => setViewingTriggersFor(null)}
+          onChanged={refetch}
+        />
+      )}
     </AccessGate>
   );
 }
 
-function DeviceCard({ device, onChanged, onConfigure, onSchedule }: { device: TelemetryDevice; onChanged: () => void; onConfigure: () => void; onSchedule: () => void }) {
+function DeviceCard({
+  device, onChanged, onConfigure, onSchedule, onTriggers,
+}: {
+  device: TelemetryDevice; onChanged: () => void; onConfigure: () => void; onSchedule: () => void; onTriggers: () => void;
+}) {
   const [sending, setSending] = useState(false);
   const latestEntries = Object.values(device.latest ?? {});
   const mostRecent = latestEntries.sort((a, b) => (a.recordedAt < b.recordedAt ? 1 : -1))[0] ?? null;
@@ -232,9 +251,14 @@ function DeviceCard({ device, onChanged, onConfigure, onSchedule }: { device: Te
         <span className={`tm-status-dot${mostRecent ? (isLive ? " live" : " stale") : ""}`} />
         <span className="tm-card-name" title={device.name}>{device.name}</span>
         {device.pump && (
-          <button className="link-btn" onClick={onSchedule} aria-label={`${device.name} schedules`}>
-            <Clock size={15} strokeWidth={1.75} />
-          </button>
+          <>
+            <button className="link-btn" onClick={onSchedule} aria-label={`${device.name} schedules`}>
+              <Clock size={15} strokeWidth={1.75} />
+            </button>
+            <button className="link-btn" onClick={onTriggers} aria-label={`${device.name} triggers`}>
+              <Zap size={15} strokeWidth={1.75} />
+            </button>
+          </>
         )}
         <button className="link-btn" onClick={onConfigure} aria-label={`Configure ${device.name}`}>
           <Settings2 size={15} strokeWidth={1.75} />
@@ -289,9 +313,10 @@ function DeviceCard({ device, onChanged, onConfigure, onSchedule }: { device: Te
 // distinct piece of equipment (the pump house) even though it reports
 // through the same pivot.
 function PivotCard({
-  pivotName, devices, onChanged, onConfigure, onSchedule,
+  pivotName, devices, onChanged, onConfigure, onSchedule, onTriggers,
 }: {
-  pivotName: string; devices: TelemetryDevice[]; onChanged: () => void; onConfigure: (d: TelemetryDevice) => void; onSchedule: (d: TelemetryDevice) => void;
+  pivotName: string; devices: TelemetryDevice[]; onChanged: () => void; onConfigure: (d: TelemetryDevice) => void;
+  onSchedule: (d: TelemetryDevice) => void; onTriggers: (d: TelemetryDevice) => void;
 }) {
   const pumpDevice = devices.find((d) => d.pump) ?? null;
   const sensorDevices = devices.filter((d) => d !== pumpDevice);
@@ -338,6 +363,7 @@ function PivotCard({
           onChanged={onChanged}
           onConfigure={() => onConfigure(pumpDevice)}
           onSchedule={() => onSchedule(pumpDevice)}
+          onTriggers={() => onTriggers(pumpDevice)}
         />
       )}
     </div>
@@ -349,7 +375,11 @@ function PivotCard({
 // an unrelated tile. Also carries a Schedule button, since "when does this
 // pump run" is the main day-to-day question
 // for a pivot's pump specifically.
-function PumpBox({ device, onChanged, onConfigure, onSchedule }: { device: TelemetryDevice; onChanged: () => void; onConfigure: () => void; onSchedule: () => void }) {
+function PumpBox({
+  device, onChanged, onConfigure, onSchedule, onTriggers,
+}: {
+  device: TelemetryDevice; onChanged: () => void; onConfigure: () => void; onSchedule: () => void; onTriggers: () => void;
+}) {
   const [sending, setSending] = useState(false);
   if (!device.pump) return null;
   const pump = device.pump;
@@ -374,6 +404,9 @@ function PumpBox({ device, onChanged, onConfigure, onSchedule }: { device: Telem
         <div style={{ display: "flex", gap: 6 }}>
           <button className="link-btn" onClick={onSchedule} aria-label={`${device.name} schedules`}>
             <Clock size={13} strokeWidth={1.75} />
+          </button>
+          <button className="link-btn" onClick={onTriggers} aria-label={`${device.name} triggers`}>
+            <Zap size={13} strokeWidth={1.75} />
           </button>
           <button className="link-btn" onClick={onConfigure} aria-label={`Configure ${device.name}`}>
             <Settings2 size={13} strokeWidth={1.75} />
@@ -422,17 +455,7 @@ function ActiveScheduleNote({ pump }: { pump: Pump }) {
 // elsewhere on the farm (e.g. "tank hits 99% -> stop the gravity pump
 // feeding it"), which is why triggers/schedules here are scoped to the
 // whole farm rather than to this one device.
-function DeviceConfigSheet({
-  device, allDevices, onClose, onChanged,
-}: {
-  device: TelemetryDevice; allDevices: TelemetryDevice[]; onClose: () => void; onChanged: () => void;
-}) {
-  const farmDevices = allDevices.filter((d) => d.farmId === device.farmId);
-  const farmPumps = farmDevices.filter((d): d is TelemetryDevice & { pump: Pump } => !!d.pump).map((d) => d.pump);
-
-  const { data: triggersData, refetch: refetchTriggers } = useApi<{ triggers: PumpTrigger[] }>(`/api/pump-triggers?farmId=${device.farmId}`);
-  const triggers = triggersData?.triggers ?? [];
-
+function DeviceConfigSheet({ device, onClose, onChanged }: { device: TelemetryDevice; onClose: () => void; onChanged: () => void }) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   if (!mounted) return null;
@@ -446,21 +469,6 @@ function DeviceConfigSheet({
         </div>
 
         <CalibrationSection device={device} onChanged={onChanged} />
-
-        {farmPumps.length === 0 ? (
-          <p className="ds-note" style={{ marginTop: 14 }}>
-            No pump registered on this farm yet, so there&apos;s nothing to trigger on — register one in
-            Settings → Telemetry devices first.
-          </p>
-        ) : (
-          <TriggerSection
-            deviceOptions={farmDevices}
-            pumpOptions={farmPumps}
-            defaultDeviceId={device.id}
-            triggers={triggers}
-            refetch={refetchTriggers}
-          />
-        )}
       </div>
     </div>,
     document.body
@@ -513,113 +521,158 @@ function CalibrationSection({ device, onChanged }: { device: TelemetryDevice; on
   );
 }
 
-function TriggerSection({
-  deviceOptions, pumpOptions, defaultDeviceId, triggers, refetch,
+// Opened from the small lightning icon on a pump's own card — full add/
+// edit/delete for that pump's triggers (unlike schedules, there's no
+// separate global manager: a trigger only ever controls one pump, so it
+// makes sense to manage it right from that pump). The "watch device" can be
+// any device on the same farm (e.g. a tank's level sensor triggering a pump
+// elsewhere), but which pump it controls is fixed to this one.
+function PumpTriggersSheet({
+  pump, deviceOptions, onClose, onChanged,
 }: {
-  deviceOptions: TelemetryDevice[]; pumpOptions: Pump[]; defaultDeviceId: string; triggers: PumpTrigger[]; refetch: () => void;
+  pump: Pump; deviceOptions: TelemetryDevice[]; onClose: () => void; onChanged: () => void;
 }) {
-  const [deviceId, setDeviceId] = useState(defaultDeviceId);
-  const [pumpId, setPumpId] = useState(pumpOptions[0]?.id ?? "");
+  const { data, refetch } = useApi<{ triggers: PumpTrigger[] }>(`/api/pump-triggers?pumpId=${pump.id}`);
+  const triggers = data?.triggers ?? [];
+
+  const [deviceId, setDeviceId] = useState(deviceOptions[0]?.id ?? "");
   const [metric, setMetric] = useState("level_pct");
   const [comparison, setComparison] = useState<TriggerComparison>("BELOW");
   const [threshold, setThreshold] = useState("");
   const [action, setAction] = useState<PumpCommandAction>("START");
   const [stableDelay, setStableDelay] = useState("0");
+  const [respectSchedule, setRespectSchedule] = useState(false);
+  const [overrideThreshold, setOverrideThreshold] = useState("");
   const [saving, setSaving] = useState(false);
 
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  if (!mounted) return null;
+
+  const refetchAll = () => {
+    refetch();
+    onChanged();
+  };
+
   const add = async () => {
-    if (threshold === "" || !pumpId) return;
+    if (threshold === "" || !deviceId) return;
     setSaving(true);
     await fetch("/api/pump-triggers", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pumpId, deviceId, metric, comparison, threshold: Number(threshold), action, stableDelayMinutes: Number(stableDelay) || 0 }),
+      body: JSON.stringify({
+        pumpId: pump.id, deviceId, metric, comparison, threshold: Number(threshold), action,
+        stableDelayMinutes: Number(stableDelay) || 0,
+        respectSchedule,
+        overrideThreshold: respectSchedule && overrideThreshold !== "" ? Number(overrideThreshold) : null,
+      }),
     });
     setSaving(false);
     setThreshold("");
-    refetch();
+    setOverrideThreshold("");
+    refetchAll();
   };
 
   const toggleEnabled = async (t: PumpTrigger) => {
     await fetch(`/api/pump-triggers/${t.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: !t.enabled }) });
-    refetch();
+    refetchAll();
   };
 
   const remove = async (id: string) => {
     await fetch(`/api/pump-triggers/${id}`, { method: "DELETE" });
-    refetch();
+    refetchAll();
   };
 
-  return (
-    <div className="field" style={{ marginTop: 14 }}>
-      <span className="field-label">Triggers</span>
-      {triggers.length === 0 && <p className="ds-note">No triggers set on this farm yet — pumps only run manually or on a schedule.</p>}
-      {triggers.map((t) => {
-        const d = deviceOptions.find((x) => x.id === t.deviceId);
-        const p = pumpOptions.find((x) => x.id === t.pumpId);
-        return (
-          <div key={t.id} className="settings-row">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span className="mr-sub">
-                {d?.name ?? "device"} {metricLabel(t.metric)} {t.comparison === "BELOW" ? "<" : ">"} {t.threshold}
-                {" → "}{t.action === "START" ? "Start" : "Stop"} {p?.name ?? "pump"}
-                {t.stableDelayMinutes > 0 ? ` (holds ${t.stableDelayMinutes}m)` : ""}
-              </span>
-              <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                <button className="link-btn" onClick={() => toggleEnabled(t)}>{t.enabled ? "Enabled" : "Disabled"}</button>
-                <button className="link-btn" onClick={() => remove(t.id)} aria-label="Remove trigger"><Trash2 size={14} strokeWidth={1.75} /></button>
-              </div>
-            </div>
-          </div>
-        );
-      })}
+  return createPortal(
+    <div className="detail-sheet-overlay" onClick={onClose}>
+      <div className="detail-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="ds-head">
+          <h2>{pump.name} triggers</h2>
+          <button className="close" onClick={onClose} aria-label="Close"><X size={18} /></button>
+        </div>
 
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
-        <label className="field" style={{ flex: 1, minWidth: 120 }}>
-          <span className="field-label">Watch device</span>
-          <select className="field-input small" value={deviceId} onChange={(e) => setDeviceId(e.target.value)}>
-            {deviceOptions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-          </select>
-        </label>
-        <label className="field" style={{ flex: 1, minWidth: 100 }}>
-          <span className="field-label">Metric</span>
-          <input className="field-input small" list="metric-suggestions" value={metric} onChange={(e) => setMetric(e.target.value)} />
-          <datalist id="metric-suggestions">{METRIC_SUGGESTIONS.map((m) => <option key={m} value={m} />)}</datalist>
-        </label>
-      </div>
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <label className="field" style={{ flex: 1, minWidth: 90 }}>
-          <span className="field-label">When</span>
-          <select className="field-input small" value={comparison} onChange={(e) => setComparison(e.target.value as TriggerComparison)}>
-            <option value="BELOW">Drops below</option>
-            <option value="ABOVE">Rises above</option>
-          </select>
-        </label>
-        <label className="field" style={{ flex: 1, minWidth: 80 }}>
-          <span className="field-label">Threshold</span>
-          <input className="field-input small" type="number" value={threshold} onChange={(e) => setThreshold(e.target.value)} placeholder="e.g. 20" />
-        </label>
-        <label className="field" style={{ flex: 1, minWidth: 90 }}>
-          <span className="field-label">Action</span>
-          <select className="field-input small" value={action} onChange={(e) => setAction(e.target.value as PumpCommandAction)}>
-            <option value="START">Start pump</option>
-            <option value="STOP">Stop pump</option>
-          </select>
-        </label>
-      </div>
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <label className="field" style={{ flex: 1, minWidth: 120 }}>
-          <span className="field-label">Pump to control</span>
-          <select className="field-input small" value={pumpId} onChange={(e) => setPumpId(e.target.value)}>
-            {pumpOptions.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-        </label>
-        <label className="field" style={{ flex: 1, minWidth: 90 }}>
+        {triggers.length === 0 && <p className="ds-note" style={{ marginTop: 14 }}>No triggers yet — this pump only runs manually or on a schedule.</p>}
+        <div className="field" style={{ marginTop: 14 }}>
+          {triggers.map((t) => {
+            const d = deviceOptions.find((x) => x.id === t.deviceId);
+            return (
+              <div key={t.id} className="settings-row">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span className="mr-sub">
+                    {d?.name ?? "device"} {metricLabel(t.metric)} {t.comparison === "BELOW" ? "<" : ">"} {t.threshold}
+                    {" → "}{t.action === "START" ? "Start" : "Stop"}
+                    {t.stableDelayMinutes > 0 ? ` (holds ${t.stableDelayMinutes}m)` : ""}
+                    {t.respectSchedule ? " · off outside schedule" : ""}
+                    {t.respectSchedule && t.overrideThreshold != null ? `, unless past ${t.overrideThreshold}` : ""}
+                  </span>
+                  <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                    <button className="link-btn" onClick={() => toggleEnabled(t)}>{t.enabled ? "Enabled" : "Disabled"}</button>
+                    <button className="link-btn" onClick={() => remove(t.id)} aria-label="Remove trigger"><Trash2 size={14} strokeWidth={1.75} /></button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+          <label className="field" style={{ flex: 1, minWidth: 120 }}>
+            <span className="field-label">Watch device</span>
+            <select className="field-input small" value={deviceId} onChange={(e) => setDeviceId(e.target.value)}>
+              {deviceOptions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+          </label>
+          <label className="field" style={{ flex: 1, minWidth: 100 }}>
+            <span className="field-label">Metric</span>
+            <input className="field-input small" list="metric-suggestions" value={metric} onChange={(e) => setMetric(e.target.value)} />
+            <datalist id="metric-suggestions">{METRIC_SUGGESTIONS.map((m) => <option key={m} value={m} />)}</datalist>
+          </label>
+        </div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <label className="field" style={{ flex: 1, minWidth: 90 }}>
+            <span className="field-label">When</span>
+            <select className="field-input small" value={comparison} onChange={(e) => setComparison(e.target.value as TriggerComparison)}>
+              <option value="BELOW">Drops below</option>
+              <option value="ABOVE">Rises above</option>
+            </select>
+          </label>
+          <label className="field" style={{ flex: 1, minWidth: 80 }}>
+            <span className="field-label">Threshold</span>
+            <input className="field-input small" type="number" value={threshold} onChange={(e) => setThreshold(e.target.value)} placeholder="e.g. 80" />
+          </label>
+          <label className="field" style={{ flex: 1, minWidth: 90 }}>
+            <span className="field-label">Action</span>
+            <select className="field-input small" value={action} onChange={(e) => setAction(e.target.value as PumpCommandAction)}>
+              <option value="START">Start pump</option>
+              <option value="STOP">Stop pump</option>
+            </select>
+          </label>
+        </div>
+        <label className="field">
           <span className="field-label">Stable delay (min)</span>
-          <input className="field-input small" type="number" min={0} value={stableDelay} onChange={(e) => setStableDelay(e.target.value)} />
+          <input className="field-input small" type="number" min={0} value={stableDelay} onChange={(e) => setStableDelay(e.target.value)} style={{ maxWidth: 100 }} />
         </label>
+
+        {action === "START" && (
+          <>
+            <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11.5, marginTop: 6 }}>
+              <input type="checkbox" checked={respectSchedule} onChange={(e) => setRespectSchedule(e.target.checked)} />
+              Don&apos;t start outside this pump&apos;s active schedule window (only matters if a schedule is switched on for it)
+            </label>
+            {respectSchedule && (
+              <label className="field" style={{ marginTop: 6 }}>
+                <span className="field-label">Start anyway past (optional safety floor)</span>
+                <input className="field-input small" type="number" value={overrideThreshold} onChange={(e) => setOverrideThreshold(e.target.value)} placeholder="e.g. 60" style={{ maxWidth: 140 }} />
+              </label>
+            )}
+          </>
+        )}
+
+        <button className="save-btn small" onClick={add} disabled={saving || threshold === "" || !deviceId} style={{ marginTop: 10 }}>
+          {saving ? "Adding…" : "Add trigger"}
+        </button>
       </div>
-      <button className="save-btn small" onClick={add} disabled={saving || threshold === "" || !pumpId}>{saving ? "Adding…" : "Add trigger"}</button>
-    </div>
+    </div>,
+    document.body
   );
 }
 

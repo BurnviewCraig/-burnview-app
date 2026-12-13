@@ -492,7 +492,7 @@ export type PumpTrigger = {
   action: PumpCommandAction;
   stableDelayMinutes: number;
   enabled: boolean;
-  respectRuraflex: boolean;
+  respectSchedule: boolean;
   overrideThreshold: number | null;
   sortOrder: number;
 };

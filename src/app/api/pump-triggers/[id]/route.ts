@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const body = await req.json().catch(() => ({}));
-  const { deviceId, metric, comparison, threshold, action, stableDelayMinutes, enabled, respectRuraflex, overrideThreshold } = body as Record<string, unknown>;
+  const { deviceId, metric, comparison, threshold, action, stableDelayMinutes, enabled, respectSchedule, overrideThreshold } = body as Record<string, unknown>;
 
   const trigger = await prisma.pumpTrigger.update({
     where: { id },
@@ -16,7 +16,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       ...(action !== undefined ? { action: action as never } : {}),
       ...(stableDelayMinutes !== undefined ? { stableDelayMinutes: Number(stableDelayMinutes) } : {}),
       ...(enabled !== undefined ? { enabled: Boolean(enabled) } : {}),
-      ...(respectRuraflex !== undefined ? { respectRuraflex: Boolean(respectRuraflex) } : {}),
+      ...(respectSchedule !== undefined ? { respectSchedule: Boolean(respectSchedule) } : {}),
       ...(overrideThreshold !== undefined ? { overrideThreshold: overrideThreshold === null ? null : Number(overrideThreshold) } : {}),
     },
   });

@@ -16,7 +16,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
-  const { pumpId, deviceId, metric, comparison, threshold, action } = body as Record<string, unknown>;
+  const { pumpId, deviceId, metric, comparison, threshold, action, stableDelayMinutes, respectSchedule, overrideThreshold } = body as Record<string, unknown>;
   if (!pumpId || !deviceId || !metric || !comparison || threshold == null || !action) {
     return NextResponse.json({ error: "pumpId, deviceId, metric, comparison, threshold and action are required" }, { status: 400 });
   }
@@ -28,6 +28,9 @@ export async function POST(req: Request) {
       comparison: comparison as never,
       threshold: Number(threshold),
       action: action as never,
+      ...(stableDelayMinutes !== undefined ? { stableDelayMinutes: Number(stableDelayMinutes) } : {}),
+      ...(respectSchedule !== undefined ? { respectSchedule: Boolean(respectSchedule) } : {}),
+      ...(overrideThreshold !== undefined ? { overrideThreshold: overrideThreshold === null ? null : Number(overrideThreshold) } : {}),
     },
   });
   return NextResponse.json({ trigger });
