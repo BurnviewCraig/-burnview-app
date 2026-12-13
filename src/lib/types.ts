@@ -437,6 +437,10 @@ export type Pump = {
   sortOrder: number;
   ruraflexMode: PumpRuraflexMode;
   requiresManualRestart: boolean;
+  // A command sent but not yet CONFIRMED/FAILED — see the worker's
+  // checkStaleCommands. Non-null means "Starting…"/"Stopping…" should show
+  // instead of the normal Start/Stop button.
+  pendingCommand: { action: PumpCommandAction; sentAt: string } | null;
 };
 
 export type TelemetryDevice = {

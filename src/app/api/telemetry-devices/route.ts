@@ -31,8 +31,29 @@ export async function GET() {
     latestByDevice.set(d.id, byMetric);
   }
 
+  // A pump with a command still SENT (published, not yet CONFIRMED or
+  // FAILED — see PumpCommand's schema comment and the worker's
+  // checkStaleCommands) is "in flight": the app shows Starting…/Stopping…
+  // instead of flipping straight to Stop/Start, until either the device's
+  // own run-confirmation agrees or the worker times it out after 2 minutes.
+  const pendingByPumpId = new Map<string, { action: string; sentAt: Date }>();
+  const pumpIds = devices.map((d) => d.pump?.id).filter((id): id is string => !!id);
+  if (pumpIds.length) {
+    const pending = await prisma.pumpCommand.findMany({
+      where: { pumpId: { in: pumpIds }, status: "SENT" },
+      orderBy: { sentAt: "desc" },
+    });
+    for (const cmd of pending) {
+      if (!pendingByPumpId.has(cmd.pumpId)) pendingByPumpId.set(cmd.pumpId, { action: cmd.action, sentAt: cmd.sentAt! });
+    }
+  }
+
   return NextResponse.json({
-    devices: devices.map((d) => ({ ...d, latest: latestByDevice.get(d.id) ?? {} })),
+    devices: devices.map((d) => ({
+      ...d,
+      latest: latestByDevice.get(d.id) ?? {},
+      pump: d.pump ? { ...d.pump, pendingCommand: pendingByPumpId.get(d.pump.id) ?? null } : null,
+    })),
   });
 }
 

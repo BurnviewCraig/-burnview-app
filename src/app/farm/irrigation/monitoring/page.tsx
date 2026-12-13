@@ -23,6 +23,23 @@ function timeAgo(iso: string): string {
   return `${Math.round(hours / 24)}d ago`;
 }
 
+// pump.running already flips the instant a command is sent (see the
+// worker's fireCommand/pollManualCommands), so the Start/Stop button itself
+// never needs to change — a pendingCommand only changes this label, to
+// "Starting…"/"Stopping…" until the device's own run-confirmation agrees or
+// the worker times it out after 2 minutes (checkStaleCommands), at which
+// point pump.running reverts and this falls back to plain Running/Stopped.
+function pumpStateLabel(pump: Pump): string {
+  if (pump.pendingCommand?.action === "START") return "Starting…";
+  if (pump.pendingCommand?.action === "STOP") return "Stopping…";
+  return pump.running ? "Running" : "Stopped";
+}
+
+function pumpStateClass(pump: Pump): string {
+  if (pump.pendingCommand) return "pending";
+  return pump.running ? "running" : "stopped";
+}
+
 function metricLabel(metric: string): string {
   if (metric === "level_pct") return "Level";
   if (metric === "pressure_bar") return "Pressure";
@@ -39,12 +56,25 @@ export default function MonitoringPage() {
   const { data, loading, refetch } = useApi<{ devices: TelemetryDevice[] }>("/api/telemetry-devices");
   const devices = data?.devices ?? [];
   const [configuring, setConfiguring] = useState<TelemetryDevice | null>(null);
-  const [scheduling, setScheduling] = useState<TelemetryDevice | null>(null);
+  // Which farm's schedules sheet is open, and which pump (if any) to default
+  // its "Pump" selector to — set either from a farm's own Settings icon (no
+  // default) or a pump card's quick Schedule button (defaults to that pump,
+  // but every pump on the farm is still selectable, see ScheduleSection).
+  const [scheduling, setScheduling] = useState<{ farmId: string; farmName: string; defaultPumpId: string | null } | null>(null);
+
+  // Live monitoring, so keep pulling fresh readings/pump state on its own —
+  // also what lets a Starting…/Stopping… label resolve into Running/Stopped
+  // (or fall back to Start/Stop after the worker's 2-minute timeout)
+  // without the user having to manually reload.
+  useEffect(() => {
+    const id = setInterval(refetch, 15_000);
+    return () => clearInterval(id);
+  }, [refetch]);
 
   const byFarm = useMemo(() => {
-    const map = new Map<string, { farmName: string; devices: TelemetryDevice[] }>();
+    const map = new Map<string, { farmId: string; farmName: string; devices: TelemetryDevice[] }>();
     devices.forEach((d) => {
-      const g = map.get(d.farmId) ?? { farmName: d.farm?.name ?? "", devices: [] };
+      const g = map.get(d.farmId) ?? { farmId: d.farmId, farmName: d.farm?.name ?? "", devices: [] };
       g.devices.push(d);
       map.set(d.farmId, g);
     });
@@ -88,9 +118,16 @@ export default function MonitoringPage() {
           <div style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
             {byFarm.map((f) => {
               const { pivotGroups, standalone } = groupPivots(f.devices);
+              const openSchedules = (defaultPumpId: string | null) =>
+                setScheduling({ farmId: f.farmId, farmName: f.farmName, defaultPumpId });
               return (
                 <div key={f.farmName}>
-                  <p className="field-label" style={{ padding: "10px 18px 0" }}>{f.farmName}</p>
+                  <div className="tm-farm-head">
+                    <p className="field-label">{f.farmName}</p>
+                    <button className="link-btn" onClick={() => openSchedules(null)} aria-label={`${f.farmName} settings`}>
+                      <Settings2 size={15} strokeWidth={1.75} />
+                    </button>
+                  </div>
                   <div className="irrigation-grid">
                     {pivotGroups.map(([pivotId, g]) => (
                       <PivotCard
@@ -99,7 +136,7 @@ export default function MonitoringPage() {
                         devices={g.devices}
                         onChanged={refetch}
                         onConfigure={setConfiguring}
-                        onSchedule={setScheduling}
+                        onSchedule={(d) => openSchedules(d.pump?.id ?? null)}
                       />
                     ))}
                     {standalone.map((d) => (
@@ -108,7 +145,7 @@ export default function MonitoringPage() {
                         device={d}
                         onChanged={refetch}
                         onConfigure={() => setConfiguring(d)}
-                        onSchedule={() => setScheduling(d)}
+                        onSchedule={() => openSchedules(d.pump?.id ?? null)}
                       />
                     ))}
                   </div>
@@ -129,8 +166,10 @@ export default function MonitoringPage() {
       )}
 
       {scheduling && (
-        <PumpScheduleSheet
-          device={scheduling}
+        <SchedulesSheet
+          farmName={scheduling.farmName}
+          farmPumps={devices.filter((d): d is TelemetryDevice & { pump: Pump } => !!d.pump && d.farmId === scheduling.farmId).map((d) => d.pump)}
+          defaultPumpId={scheduling.defaultPumpId}
           onClose={() => setScheduling(null)}
           onChanged={refetch}
         />
@@ -171,8 +210,8 @@ function DeviceCard({ device, onChanged, onConfigure, onSchedule }: { device: Te
         {pctEntry && <TankGauge pct={pctEntry.value} />}
         <div className="tm-card-info">
           {device.pump ? (
-            <span className={`tm-pump-state ${device.pump.running ? "running" : "stopped"}`}>
-              {device.pump.running ? "Running" : "Stopped"}
+            <span className={`tm-pump-state ${pumpStateClass(device.pump)}`}>
+              {pumpStateLabel(device.pump)}
             </span>
           ) : !pctEntry && mostRecent ? (
             <span className="tm-pump-state">{formatValue(mostRecent.metric, mostRecent.value)}</span>
@@ -296,8 +335,8 @@ function PumpBox({ device, onChanged, onConfigure, onSchedule }: { device: Telem
   return (
     <div className="tm-pivot-pump-box">
       <div className="tm-pivot-pump-head">
-        <span className={`tm-pump-state ${pump.running ? "running" : "stopped"}`}>
-          {pump.running ? "Pump running" : "Pump stopped"}
+        <span className={`tm-pump-state ${pumpStateClass(pump)}`}>
+          {pump.pendingCommand ? pumpStateLabel(pump) : pump.running ? "Pump running" : "Pump stopped"}
         </span>
         <button className="link-btn" onClick={onConfigure} aria-label={`Configure ${device.name}`}>
           <Settings2 size={13} strokeWidth={1.75} />
@@ -588,8 +627,12 @@ function TriggerSection({
   );
 }
 
-function ScheduleSection({ pumpOptions, schedules, refetch }: { pumpOptions: Pump[]; schedules: PumpSchedule[]; refetch: () => void }) {
-  const [pumpId, setPumpId] = useState(pumpOptions[0]?.id ?? "");
+function ScheduleSection({
+  pumpOptions, schedules, refetch, defaultPumpId,
+}: {
+  pumpOptions: Pump[]; schedules: PumpSchedule[]; refetch: () => void; defaultPumpId?: string | null;
+}) {
+  const [pumpId, setPumpId] = useState(defaultPumpId ?? pumpOptions[0]?.id ?? "");
   const [name, setName] = useState("");
   const [startTime, setStartTime] = useState("06:00");
   const [hasEndTime, setHasEndTime] = useState(false);
@@ -676,17 +719,22 @@ function ScheduleSection({ pumpOptions, schedules, refetch }: { pumpOptions: Pum
   );
 }
 
-// Opened via the Schedule button on a pump's own card — a focused sheet for
-// just this one pump's start times, rather than the full gear-icon config
-// sheet (calibration + triggers + every pump on the farm).
-function PumpScheduleSheet({ device, onClose, onChanged }: { device: TelemetryDevice; onClose: () => void; onChanged: () => void }) {
-  const pump = device.pump;
-  const { data, refetch } = useApi<{ schedules: PumpSchedule[] }>(pump ? `/api/pump-schedules?pumpId=${pump.id}` : null);
+// Opened either from a farm's own Settings icon, or from a pump card's
+// quick Schedule button (which just pre-selects that pump via defaultPumpId
+// — every pump on the farm is still choosable here, so a schedule created
+// from one pump's card can just as easily be assigned to another).
+function SchedulesSheet({
+  farmName, farmPumps, defaultPumpId, onClose, onChanged,
+}: {
+  farmName: string; farmPumps: Pump[]; defaultPumpId: string | null; onClose: () => void; onChanged: () => void;
+}) {
+  const farmId = farmPumps[0]?.farmId;
+  const { data, refetch } = useApi<{ schedules: PumpSchedule[] }>(farmId ? `/api/pump-schedules?farmId=${farmId}` : null);
   const schedules = data?.schedules ?? [];
 
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
-  if (!mounted || !pump) return null;
+  if (!mounted) return null;
 
   const refetchAll = () => {
     refetch();
@@ -697,10 +745,17 @@ function PumpScheduleSheet({ device, onClose, onChanged }: { device: TelemetryDe
     <div className="detail-sheet-overlay" onClick={onClose}>
       <div className="detail-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="ds-head">
-          <h2>{device.name} schedule</h2>
+          <h2>{farmName} schedules</h2>
           <button className="close" onClick={onClose} aria-label="Close"><X size={18} /></button>
         </div>
-        <ScheduleSection pumpOptions={[pump]} schedules={schedules} refetch={refetchAll} />
+        {farmPumps.length === 0 ? (
+          <p className="ds-note" style={{ marginTop: 14 }}>
+            No pump registered on this farm yet, so there&apos;s nothing to schedule — register one in
+            Settings → Telemetry devices first.
+          </p>
+        ) : (
+          <ScheduleSection pumpOptions={farmPumps} schedules={schedules} refetch={refetchAll} defaultPumpId={defaultPumpId} />
+        )}
       </div>
     </div>,
     document.body

@@ -265,6 +265,8 @@ a:visited { color: var(--ink); }
 /* Telemetry / pump monitoring */
 .tm-card { border: 1px solid var(--paper-deep); border-radius: 10px; padding: 10px; background: var(--card); display: flex; flex-direction: column; gap: 8px; }
 .tm-card-head { display: flex; align-items: center; gap: 6px; }
+.tm-farm-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 18px 0; }
+.tm-farm-head .field-label { padding: 0; }
 .tm-status-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: var(--ink-soft); }
 .tm-status-dot.live { background: var(--normal); }
 .tm-status-dot.stale { background: var(--flagged); }
@@ -277,6 +279,7 @@ a:visited { color: var(--ink); }
 .tm-pump-state { font-size: 13px; font-weight: 700; }
 .tm-pump-state.running { color: var(--normal); }
 .tm-pump-state.stopped { color: var(--ink-soft); }
+.tm-pump-state.pending { color: var(--water); }
 .tm-card-sub { font-size: 10.5px; color: var(--ink-soft); }
 .tm-card-actions { display: flex; gap: 8px; }
 .tm-pump-btn { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px; border-radius: 8px; border: none; font-weight: 700; font-size: 12px; cursor: pointer; color: #fff; background: var(--water); }
