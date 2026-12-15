@@ -2,13 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Settings2, Trash2, X, Play, Square, Clock, Pencil, Zap } from "lucide-react";
+import { Settings2, Trash2, X, Play, Square, Clock, Pencil, Zap, Leaf } from "lucide-react";
 import { Header } from "@/components/Header";
 import { Spinner } from "@/components/Spinner";
 import { AccessGate } from "@/components/AccessGate";
 import { TankGauge } from "@/components/TankGauge";
 import { useApi } from "@/lib/useApi";
-import type { Pump, ScheduleWithLinks, SchedulePumpLink, PumpTrigger, TelemetryDevice, TriggerComparison, PumpCommandAction } from "@/lib/types";
+import type { Pump, PumpRuraflexMode, ScheduleWithLinks, SchedulePumpLink, PumpTrigger, TelemetryDevice, TriggerComparison, PumpCommandAction } from "@/lib/types";
 
 const METRIC_SUGGESTIONS = ["level_pct", "pressure_bar"];
 // Every device here reports at least every 15s (TRB145 gateway poll) or on
@@ -89,6 +89,9 @@ export default function MonitoringPage() {
   // same farm, but which pump it controls is fixed to whichever pump you
   // opened this from).
   const [viewingTriggersFor, setViewingTriggersFor] = useState<Pump | null>(null);
+  // Ruraflex tariff mode (ALL_HOURS/GREEN_ORANGE/GREEN_ONLY) for one pump —
+  // same small-sheet pattern as schedules/triggers above.
+  const [viewingRuraflexFor, setViewingRuraflexFor] = useState<Pump | null>(null);
 
   // Live monitoring, so keep pulling fresh readings/pump state on its own —
   // also what lets a Starting…/Stopping… label resolve into Running/Stopped
@@ -173,6 +176,7 @@ export default function MonitoringPage() {
                         onConfigure={setConfiguring}
                         onSchedule={(d) => d.pump && setViewingSchedulesFor(d.pump)}
                         onTriggers={(d) => d.pump && setViewingTriggersFor(d.pump)}
+                        onRuraflex={(d) => d.pump && setViewingRuraflexFor(d.pump)}
                       />
                     ))}
                     {standalone.map((d) => (
@@ -183,6 +187,7 @@ export default function MonitoringPage() {
                         onConfigure={() => setConfiguring(d)}
                         onSchedule={() => d.pump && setViewingSchedulesFor(d.pump)}
                         onTriggers={() => d.pump && setViewingTriggersFor(d.pump)}
+                        onRuraflex={() => d.pump && setViewingRuraflexFor(d.pump)}
                       />
                     ))}
                   </div>
@@ -225,14 +230,22 @@ export default function MonitoringPage() {
           onChanged={refetch}
         />
       )}
+
+      {viewingRuraflexFor && (
+        <RuraflexModeSheet
+          pump={viewingRuraflexFor}
+          onClose={() => setViewingRuraflexFor(null)}
+          onChanged={refetch}
+        />
+      )}
     </AccessGate>
   );
 }
 
 function DeviceCard({
-  device, onChanged, onConfigure, onSchedule, onTriggers,
+  device, onChanged, onConfigure, onSchedule, onTriggers, onRuraflex,
 }: {
-  device: TelemetryDevice; onChanged: () => void; onConfigure: () => void; onSchedule: () => void; onTriggers: () => void;
+  device: TelemetryDevice; onChanged: () => void; onConfigure: () => void; onSchedule: () => void; onTriggers: () => void; onRuraflex: () => void;
 }) {
   const [sending, setSending] = useState(false);
   const latestEntries = Object.values(device.latest ?? {});
@@ -263,6 +276,9 @@ function DeviceCard({
             </button>
             <button className="link-btn" onClick={onTriggers} aria-label={`${device.name} triggers`}>
               <Zap size={15} strokeWidth={1.75} />
+            </button>
+            <button className="link-btn" onClick={onRuraflex} aria-label={`${device.name} Ruraflex mode`}>
+              <Leaf size={15} strokeWidth={1.75} />
             </button>
           </>
         )}
@@ -322,10 +338,10 @@ function DeviceCard({
 // distinct piece of equipment (the pump house) even though it reports
 // through the same pivot.
 function PivotCard({
-  pivotName, devices, onChanged, onConfigure, onSchedule, onTriggers,
+  pivotName, devices, onChanged, onConfigure, onSchedule, onTriggers, onRuraflex,
 }: {
   pivotName: string; devices: TelemetryDevice[]; onChanged: () => void; onConfigure: (d: TelemetryDevice) => void;
-  onSchedule: (d: TelemetryDevice) => void; onTriggers: (d: TelemetryDevice) => void;
+  onSchedule: (d: TelemetryDevice) => void; onTriggers: (d: TelemetryDevice) => void; onRuraflex: (d: TelemetryDevice) => void;
 }) {
   const pumpDevice = devices.find((d) => d.pump) ?? null;
   const sensorDevices = devices.filter((d) => d !== pumpDevice);
@@ -374,6 +390,7 @@ function PivotCard({
           onConfigure={() => onConfigure(pumpDevice)}
           onSchedule={() => onSchedule(pumpDevice)}
           onTriggers={() => onTriggers(pumpDevice)}
+          onRuraflex={() => onRuraflex(pumpDevice)}
         />
       )}
     </div>
@@ -386,9 +403,9 @@ function PivotCard({
 // pump run" is the main day-to-day question
 // for a pivot's pump specifically.
 function PumpBox({
-  device, onChanged, onConfigure, onSchedule, onTriggers,
+  device, onChanged, onConfigure, onSchedule, onTriggers, onRuraflex,
 }: {
-  device: TelemetryDevice; onChanged: () => void; onConfigure: () => void; onSchedule: () => void; onTriggers: () => void;
+  device: TelemetryDevice; onChanged: () => void; onConfigure: () => void; onSchedule: () => void; onTriggers: () => void; onRuraflex: () => void;
 }) {
   const [sending, setSending] = useState(false);
   if (!device.pump) return null;
@@ -418,6 +435,9 @@ function PumpBox({
           </button>
           <button className="link-btn" onClick={onTriggers} aria-label={`${device.name} triggers`}>
             <Zap size={13} strokeWidth={1.75} />
+          </button>
+          <button className="link-btn" onClick={onRuraflex} aria-label={`${device.name} Ruraflex mode`}>
+            <Leaf size={13} strokeWidth={1.75} />
           </button>
           <button className="link-btn" onClick={onConfigure} aria-label={`Configure ${device.name}`}>
             <Settings2 size={13} strokeWidth={1.75} />
@@ -493,6 +513,7 @@ function CalibrationSection({ device, onChanged }: { device: TelemetryDevice; on
   const [offset, setOffset] = useState(String(device.calibrationOffset));
   const [scale, setScale] = useState(String(device.calibrationScale));
   const [saving, setSaving] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
 
   const rawEntry = Object.values(device.latest ?? {})[0] ?? null;
   // The device's `latest` value already has calibration applied, so back it
@@ -500,37 +521,90 @@ function CalibrationSection({ device, onChanged }: { device: TelemetryDevice; on
   const rawValue = rawEntry ? (rawEntry.value - device.calibrationOffset) / device.calibrationScale : null;
   const previewValue = rawValue != null && offset !== "" && scale !== "" ? rawValue * Number(scale) + Number(offset) : null;
 
-  const save = async () => {
+  // Two-point entry ("at this raw reading, it should show as this") instead
+  // of making the installer compute scale/offset by hand — e.g. a 4-20mA
+  // pressure transducer rated 0-10 bar: 4 -> 0, 20 -> 10. For a tank probe,
+  // fill the tank, read the mA value, and set that as the high point; the
+  // line through both points gives scale/offset the same way it always did.
+  const [rawLow, setRawLow] = useState("4");
+  const [measLow, setMeasLow] = useState("0");
+  const [rawHigh, setRawHigh] = useState("20");
+  const [measHigh, setMeasHigh] = useState("");
+
+  const pointsValid = rawLow !== "" && measLow !== "" && rawHigh !== "" && measHigh !== "" && Number(rawHigh) !== Number(rawLow);
+
+  const applyCalibration = async (computedOffset: number, computedScale: number) => {
     setSaving(true);
     await fetch(`/api/telemetry-devices/${device.id}`, {
       method: "PATCH", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ calibrationOffset: Number(offset) || 0, calibrationScale: Number(scale) || 1 }),
+      body: JSON.stringify({ calibrationOffset: computedOffset, calibrationScale: computedScale }),
     });
+    setOffset(String(computedOffset));
+    setScale(String(computedScale));
     setSaving(false);
     onChanged();
   };
+
+  const saveFromPoints = () => {
+    if (!pointsValid) return;
+    const r1 = Number(rawLow), m1 = Number(measLow), r2 = Number(rawHigh), m2 = Number(measHigh);
+    const computedScale = (m2 - m1) / (r2 - r1);
+    const computedOffset = m1 - computedScale * r1;
+    applyCalibration(computedOffset, computedScale);
+  };
+
+  const saveAdvanced = () => applyCalibration(Number(offset) || 0, Number(scale) || 1);
 
   return (
     <div className="field" style={{ marginTop: 14 }}>
       <span className="field-label">Sensor calibration</span>
       <p className="ds-note">
-        Corrects a reading that&apos;s consistently off — e.g. the sensor reads 95% when the tank is actually full.
-        Shown value = raw × scale + offset. Doesn&apos;t touch past history, only how readings are read from here on.
+        Two points are enough — e.g. a 4-20mA pressure transducer rated 0-10 bar: 4 reads as 0, 20 reads as 10.
+        For a tank level probe: 4 reads as 0%, then fill the tank, note the mA reading, and set that as 100% — the rest is worked out automatically.
       </p>
       {rawValue != null && (
         <p className="ds-note">Raw sensor reading right now: {rawValue.toFixed(2)}{previewValue != null ? ` → shown as ${previewValue.toFixed(2)}` : ""}</p>
       )}
       <div style={{ display: "flex", gap: 8 }}>
         <label className="field" style={{ flex: 1 }}>
-          <span className="field-label">Offset</span>
-          <input className="field-input small" type="number" value={offset} onChange={(e) => setOffset(e.target.value)} />
+          <span className="field-label">Raw (low)</span>
+          <input className="field-input small" type="number" value={rawLow} onChange={(e) => setRawLow(e.target.value)} />
         </label>
         <label className="field" style={{ flex: 1 }}>
-          <span className="field-label">Scale</span>
-          <input className="field-input small" type="number" value={scale} onChange={(e) => setScale(e.target.value)} />
+          <span className="field-label">Reads as</span>
+          <input className="field-input small" type="number" value={measLow} onChange={(e) => setMeasLow(e.target.value)} />
         </label>
       </div>
-      <button className="save-btn small" onClick={save} disabled={saving}>{saving ? "Saving…" : "Save calibration"}</button>
+      <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
+        <label className="field" style={{ flex: 1 }}>
+          <span className="field-label">Raw (high)</span>
+          <input className="field-input small" type="number" value={rawHigh} onChange={(e) => setRawHigh(e.target.value)} />
+        </label>
+        <label className="field" style={{ flex: 1 }}>
+          <span className="field-label">Reads as</span>
+          <input className="field-input small" type="number" value={measHigh} onChange={(e) => setMeasHigh(e.target.value)} placeholder="e.g. 100" />
+        </label>
+      </div>
+      <button className="save-btn small" onClick={saveFromPoints} disabled={saving || !pointsValid}>{saving ? "Saving…" : "Save calibration"}</button>
+
+      <button className="link-btn" style={{ marginTop: 10 }} onClick={() => setShowAdvanced((v) => !v)}>
+        {showAdvanced ? "Hide" : "Set scale/offset directly"}
+      </button>
+      {showAdvanced && (
+        <>
+          <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
+            <label className="field" style={{ flex: 1 }}>
+              <span className="field-label">Offset</span>
+              <input className="field-input small" type="number" value={offset} onChange={(e) => setOffset(e.target.value)} />
+            </label>
+            <label className="field" style={{ flex: 1 }}>
+              <span className="field-label">Scale</span>
+              <input className="field-input small" type="number" value={scale} onChange={(e) => setScale(e.target.value)} />
+            </label>
+          </div>
+          <button className="save-btn small" onClick={saveAdvanced} disabled={saving}>{saving ? "Saving…" : "Save scale/offset"}</button>
+        </>
+      )}
     </div>
   );
 }
@@ -577,7 +651,7 @@ function PumpTriggersSheet({
         pumpId: pump.id, deviceId, metric, comparison, threshold: Number(threshold), action,
         stableDelayMinutes: Number(stableDelay) || 0,
         respectSchedule,
-        overrideThreshold: respectSchedule && overrideThreshold !== "" ? Number(overrideThreshold) : null,
+        overrideThreshold: overrideThreshold !== "" ? Number(overrideThreshold) : null,
       }),
     });
     setSaving(false);
@@ -616,7 +690,7 @@ function PumpTriggersSheet({
                     {" → "}{t.action === "START" ? "Start" : "Stop"}
                     {t.stableDelayMinutes > 0 ? ` (holds ${t.stableDelayMinutes}m)` : ""}
                     {t.respectSchedule ? " · off outside schedule" : ""}
-                    {t.respectSchedule && t.overrideThreshold != null ? `, unless past ${t.overrideThreshold}` : ""}
+                    {t.overrideThreshold != null ? `, unless past ${t.overrideThreshold} (overrides schedule + Ruraflex)` : ""}
                   </span>
                   <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
                     <button className="link-btn" onClick={() => toggleEnabled(t)}>{t.enabled ? "Enabled" : "Disabled"}</button>
@@ -672,12 +746,11 @@ function PumpTriggersSheet({
               <input type="checkbox" checked={respectSchedule} onChange={(e) => setRespectSchedule(e.target.checked)} />
               Don&apos;t start outside this pump&apos;s active schedule window (only matters if a schedule is switched on for it)
             </label>
-            {respectSchedule && (
-              <label className="field" style={{ marginTop: 6 }}>
-                <span className="field-label">Start anyway past (optional safety floor)</span>
-                <input className="field-input small" type="number" value={overrideThreshold} onChange={(e) => setOverrideThreshold(e.target.value)} placeholder="e.g. 60" style={{ maxWidth: 140 }} />
-              </label>
-            )}
+            <label className="field" style={{ marginTop: 6 }}>
+              <span className="field-label">Start anyway past (optional safety floor)</span>
+              <input className="field-input small" type="number" value={overrideThreshold} onChange={(e) => setOverrideThreshold(e.target.value)} placeholder="e.g. 60" style={{ maxWidth: 140 }} />
+              <span className="ds-note">Forces a start even outside this pump&apos;s schedule window and even during a Ruraflex-restricted (Red/peak) period, whichever applies.</span>
+            </label>
           </>
         )}
 
@@ -954,6 +1027,69 @@ function PumpSchedulesQuickView({ pump, onClose, onChanged }: { pump: Pump; onCl
             })}
           </div>
         )}
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+const RURAFLEX_MODE_OPTIONS: { value: PumpRuraflexMode; label: string; help: string }[] = [
+  { value: "ALL_HOURS", label: "All hours", help: "Runs whenever triggers/schedules say to, no tariff restriction." },
+  { value: "GREEN_ORANGE", label: "Green + Orange", help: "Runs in off-peak and standard hours, never in Red (peak) hours." },
+  { value: "GREEN_ONLY", label: "Green only", help: "Only ever runs in the cheapest off-peak hours." },
+];
+
+// Ruraflex tariff mode for one pump. A START PumpTrigger's own "safety
+// floor" (overrideThreshold) already forces a start regardless of Red/peak
+// hours too, same as it does for a respectSchedule trigger — set that from
+// this pump's Triggers sheet (the lightning-bolt icon), not here.
+function RuraflexModeSheet({ pump, onClose, onChanged }: { pump: Pump; onClose: () => void; onChanged: () => void }) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const [saving, setSaving] = useState(false);
+  if (!mounted) return null;
+
+  const setMode = async (mode: PumpRuraflexMode) => {
+    if (mode === pump.ruraflexMode || saving) return;
+    setSaving(true);
+    await fetch(`/api/pumps/${pump.id}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ruraflexMode: mode }),
+    });
+    setSaving(false);
+    onChanged();
+    onClose();
+  };
+
+  return createPortal(
+    <div className="detail-sheet-overlay" onClick={onClose}>
+      <div className="detail-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="ds-head">
+          <h2>{pump.name} &mdash; Ruraflex mode</h2>
+          <button className="close" onClick={onClose} aria-label="Close"><X size={18} /></button>
+        </div>
+        <div className="field" style={{ marginTop: 14, gap: 10, display: "flex", flexDirection: "column" }}>
+          {RURAFLEX_MODE_OPTIONS.map((opt) => (
+            <label key={opt.value} className="settings-row" style={{ display: "flex", gap: 10, alignItems: "flex-start", cursor: "pointer" }}>
+              <input
+                type="radio"
+                name="ruraflexMode"
+                checked={pump.ruraflexMode === opt.value}
+                onChange={() => setMode(opt.value)}
+                disabled={saving}
+                style={{ marginTop: 3 }}
+              />
+              <span>
+                <span className="mr-sub" style={{ fontWeight: 600 }}>{opt.label}</span>
+                <br />
+                <span className="ds-note">{opt.help}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+        <p className="ds-note" style={{ marginTop: 14 }}>
+          A tank running critically low still overrides this: give its Start trigger a safety-floor threshold
+          (this pump&apos;s Triggers sheet) and it&apos;ll start regardless of the current tariff period.
+        </p>
       </div>
     </div>,
     document.body

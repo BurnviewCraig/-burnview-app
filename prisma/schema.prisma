@@ -1036,9 +1036,15 @@ enum TriggerComparison {
 // matter what): with it on, a START is held back while this pump has a
 // Schedule switched on (SchedulePump.enabled) that currently says "not a
 // running window", UNLESS the level also crosses overrideThreshold (a
-// safety floor that forces the start regardless) — overrideThreshold is
-// only meaningful when respectSchedule is true and is otherwise ignored. A
-// pump with no schedule switched on at all is never restricted by this.
+// safety floor that forces the start regardless). A pump with no schedule
+// switched on at all is never restricted by respectSchedule.
+// overrideThreshold also, independently, overrides a Ruraflex-restricted
+// pump (Pump.ruraflexMode GREEN_ORANGE/GREEN_ONLY): any enabled START
+// trigger whose overrideThreshold is crossed forces that pump to run
+// regardless of the current tariff period, whether or not respectSchedule
+// is on — see the worker's ruraflexOverrideActive(). So overrideThreshold
+// is meaningful whenever either restriction could apply, not just when
+// respectSchedule is true.
 model PumpTrigger {
   id                 String            @id @default(cuid())
   pumpId             String
