@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { slugify } from "@/lib/utils";
+import { calibrate } from "@/lib/calibration";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +32,7 @@ export async function GET() {
         // analog reading — a device's calibration is meant for its sensor
         // channel (e.g. pressure), so applying it here too would turn a
         // plain on/off into a meaningless calibrated number.
-        const value = r.metric === "run_confirm" ? r.value : r.value * d.calibrationScale + d.calibrationOffset;
+        const value = r.metric === "run_confirm" ? r.value : calibrate(r.value, d.calibrationScale, d.calibrationOffset, d.calibrationPoints);
         byMetric[r.metric] = { ...r, value };
       }
     }

@@ -1,23 +1,28 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { Prisma } from "@prisma/client";
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const body = await req.json().catch(() => ({}));
-  const { name, active, pumpName, calibrationOffset, calibrationScale, pivotId } = body as {
-    name?: string; active?: boolean; pumpName?: string; calibrationOffset?: number; calibrationScale?: number; pivotId?: string | null;
+  const { name, active, pumpName, calibrationOffset, calibrationScale, calibrationPoints, calibrationUnit, pivotId } = body as {
+    name?: string; active?: boolean; pumpName?: string; calibrationOffset?: number; calibrationScale?: number;
+    calibrationPoints?: { raw: number; value: number }[] | null; calibrationUnit?: "pct" | "bar" | null; pivotId?: string | null;
   };
+
+  const data: Prisma.TelemetryDeviceUncheckedUpdateInput = {};
+  if (name !== undefined) data.name = name.trim();
+  if (active !== undefined) data.active = active;
+  if (pumpName !== undefined) data.pump = { update: { name: pumpName.trim() } };
+  if (calibrationOffset !== undefined) data.calibrationOffset = Number(calibrationOffset);
+  if (calibrationScale !== undefined) data.calibrationScale = Number(calibrationScale);
+  if (calibrationPoints !== undefined) data.calibrationPoints = calibrationPoints as Prisma.InputJsonValue | typeof Prisma.JsonNull;
+  if (calibrationUnit !== undefined) data.calibrationUnit = calibrationUnit;
+  if (pivotId !== undefined) data.pivotId = pivotId;
 
   const device = await prisma.telemetryDevice.update({
     where: { id },
-    data: {
-      ...(name !== undefined ? { name: name.trim() } : {}),
-      ...(active !== undefined ? { active } : {}),
-      ...(pumpName !== undefined ? { pump: { update: { name: pumpName.trim() } } } : {}),
-      ...(calibrationOffset !== undefined ? { calibrationOffset: Number(calibrationOffset) } : {}),
-      ...(calibrationScale !== undefined ? { calibrationScale: Number(calibrationScale) } : {}),
-      ...(pivotId !== undefined ? { pivotId } : {}),
-    },
+    data,
     include: { farm: { select: { id: true, name: true } }, pump: true, pivot: { select: { id: true, name: true } } },
   });
   return NextResponse.json({ device });

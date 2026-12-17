@@ -457,6 +457,8 @@ export type TelemetryDevice = {
   sortOrder: number;
   calibrationOffset: number;
   calibrationScale: number;
+  calibrationPoints?: { raw: number; value: number }[] | null;
+  calibrationUnit?: "pct" | "bar" | null;
   pivotId: string | null;
   pivot?: { id: string; name: string } | null;
   pump: Pump | null;

@@ -891,13 +891,27 @@ model TelemetryDevice {
   active            Boolean             @default(true)
   sortOrder         Int                 @default(0)
   createdAt         DateTime            @default(now())
-  // Applied as (raw * calibrationScale + calibrationOffset) to every raw
-  // reading from this device before it's shown anywhere (dashboard, home
-  // screen) or checked against a PumpTrigger threshold — raw readings in
-  // TelemetryReading are never rewritten, so recalibrating never loses or
-  // distorts history, it just changes how it's read from here on.
+  // Applied to every raw reading from this device before it's shown
+  // anywhere (dashboard, home screen) or checked against a PumpTrigger
+  // threshold — raw readings in TelemetryReading are never rewritten, so
+  // recalibrating never loses or distorts history, it just changes how
+  // it's read from here on. calibrationPoints (sorted ascending by raw,
+  // e.g. [{raw:4,value:0},{raw:13,value:100}]) takes precedence when it has
+  // 2+ points — values between two points are interpolated, values past
+  // either end are extrapolated using that end's segment slope, matching
+  // how a multi-point mA-to-engineering-unit table works on the sensor's
+  // own calibration screen. calibrationOffset/Scale (raw * scale + offset)
+  // are the legacy single-line fallback, still used for any device that
+  // hasn't been given calibrationPoints yet.
   calibrationOffset Float               @default(0)
   calibrationScale  Float               @default(1)
+  calibrationPoints Json?
+  // Overrides the unit a device's reading is displayed with ("pct" or
+  // "bar") — null infers it from the metric name (e.g. a "_pct" suffix)
+  // same as before. Lets a pressure sensor whose metric is just "pressure"
+  // (no suffix) be shown in bar explicitly, or a tank sensor be forced to
+  // percent, instead of relying on metric naming alone.
+  calibrationUnit   String?
   // Which physical pivot this device belongs to, if any — lets the
   // dashboard group every sensor/pump that lives on the same pivot (tower
   // sensor, pump house pressure, pump start/stop) into one consolidated

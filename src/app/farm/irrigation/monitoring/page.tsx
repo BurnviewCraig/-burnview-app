@@ -8,6 +8,7 @@ import { Spinner } from "@/components/Spinner";
 import { AccessGate } from "@/components/AccessGate";
 import { TankGauge } from "@/components/TankGauge";
 import { useApi } from "@/lib/useApi";
+import { calibrate } from "@/lib/calibration";
 import type { Pump, PumpRuraflexMode, ScheduleWithLinks, SchedulePumpLink, PumpTrigger, TelemetryDevice, TriggerComparison, PumpCommandAction } from "@/lib/types";
 
 const METRIC_SUGGESTIONS = ["level_pct", "pressure_bar"];
@@ -68,7 +69,12 @@ function metricLabel(metric: string): string {
   return metric;
 }
 
-function formatValue(metric: string, value: number): string {
+// unit, when given, overrides the metric-name guess — lets a device be
+// shown in bar or percent regardless of what its metric happens to be
+// called (set from the calibration sheet's own unit selector).
+function formatValue(metric: string, value: number, unit?: "pct" | "bar" | null): string {
+  if (unit === "bar") return `${value.toFixed(1)} bar`;
+  if (unit === "pct") return `${value.toFixed(1)}%`;
   if (metric.endsWith("_pct")) return `${value.toFixed(1)}%`;
   if (metric.endsWith("_bar") || metric === "pressure") return `${value.toFixed(1)} bar`;
   if (metric === "run_confirm") return value > 0 ? "Running" : "Stopped";
@@ -78,7 +84,7 @@ function formatValue(metric: string, value: number): string {
 // run_confirm is just a confirmed-running signal, not a figure worth a
 // label+value pair — a green tick when it's asserted, nothing when it isn't
 // (there's already a Stop/Start button and status dot elsewhere for "off").
-function MetricTag({ metric, value, className = "tm-card-sub" }: { metric: string; value: number; className?: string }) {
+function MetricTag({ metric, value, unit, className = "tm-card-sub" }: { metric: string; value: number; unit?: "pct" | "bar" | null; className?: string }) {
   if (metric === "run_confirm") {
     if (value <= 0) return null;
     return (
@@ -87,7 +93,7 @@ function MetricTag({ metric, value, className = "tm-card-sub" }: { metric: strin
       </span>
     );
   }
-  return <span className={className}>{metricLabel(metric)}: {formatValue(metric, value)}</span>;
+  return <span className={className}>{metricLabel(metric)}: {formatValue(metric, value, unit)}</span>;
 }
 
 export default function MonitoringPage() {
@@ -312,11 +318,11 @@ function DeviceCard({
               {pumpStateLabel(device.pump)}
             </span>
           ) : !pctEntry && mostRecent ? (
-            <span className="tm-pump-state">{formatValue(mostRecent.metric, mostRecent.value)}</span>
+            <span className="tm-pump-state">{formatValue(mostRecent.metric, mostRecent.value, device.calibrationUnit)}</span>
           ) : null}
           {pctEntry && <span className="tm-card-sub">Input {pctEntry.value.toFixed(2)}%</span>}
           {latestEntries.filter((e) => e !== pctEntry).map((e) => (
-            <MetricTag key={e.metric} metric={e.metric} value={e.value} />
+            <MetricTag key={e.metric} metric={e.metric} value={e.value} unit={device.calibrationUnit} />
           ))}
           <span className="tm-card-sub">
             {mostRecent ? timeAgo(mostRecent.recordedAt) : "No data yet"}
@@ -391,7 +397,7 @@ function PivotCard({
                   <span className="tm-card-sub">No data yet</span>
                 ) : (
                   entries.map((e) => (
-                    <MetricTag key={e.metric} metric={e.metric} value={e.value} className="tm-pivot-sensor-value" />
+                    <MetricTag key={e.metric} metric={e.metric} value={e.value} unit={d.calibrationUnit} className="tm-pivot-sensor-value" />
                   ))
                 )}
               </div>
@@ -462,7 +468,7 @@ function PumpBox({
         </div>
       </div>
       {latestEntries.map((e) => (
-        <MetricTag key={e.metric} metric={e.metric} value={e.value} />
+        <MetricTag key={e.metric} metric={e.metric} value={e.value} unit={device.calibrationUnit} />
       ))}
       <span className="tm-card-sub">
         {mostRecent ? timeAgo(mostRecent.recordedAt) : "No data yet"}
@@ -526,102 +532,127 @@ function DeviceConfigSheet({ device, onClose, onChanged }: { device: TelemetryDe
   );
 }
 
+type CalPointRow = { raw: string; value: string };
+
+// Pre-fill the table from whatever's actually saved — calibrationPoints if
+// this device already has 2+, otherwise reconstruct 2 rows from the legacy
+// scale/offset so reopening the sheet never shows a blank table for a
+// device that was already calibrated the old way. A truly never-calibrated
+// device (scale 1, offset 0) gets the old friendly starting guess instead
+// of a useless "4 -> 4" row.
+function initialCalRows(device: TelemetryDevice): CalPointRow[] {
+  if (device.calibrationPoints && device.calibrationPoints.length >= 2) {
+    return device.calibrationPoints
+      .slice()
+      .sort((a, b) => a.raw - b.raw)
+      .map((p) => ({ raw: String(p.raw), value: String(p.value) }));
+  }
+  if (device.calibrationScale === 1 && device.calibrationOffset === 0) {
+    return [{ raw: "4", value: "0" }, { raw: "20", value: "" }];
+  }
+  const at = (raw: number) => String(raw * device.calibrationScale + device.calibrationOffset);
+  return [{ raw: "4", value: at(4) }, { raw: "20", value: at(20) }];
+}
+
 function CalibrationSection({ device, onChanged }: { device: TelemetryDevice; onChanged: () => void }) {
-  const [offset, setOffset] = useState(String(device.calibrationOffset));
-  const [scale, setScale] = useState(String(device.calibrationScale));
+  const [rows, setRows] = useState<CalPointRow[]>(() => initialCalRows(device));
   const [saving, setSaving] = useState(false);
-  const [showAdvanced, setShowAdvanced] = useState(false);
+  const firstMetric = Object.values(device.latest ?? {})[0]?.metric;
+  const [unit, setUnit] = useState<"pct" | "bar">(
+    device.calibrationUnit ?? (firstMetric === "pressure" || firstMetric?.endsWith("_bar") ? "bar" : "pct")
+  );
 
+  const validPoints = rows
+    .filter((r) => r.raw !== "" && r.value !== "")
+    .map((r) => ({ raw: Number(r.raw), value: Number(r.value) }))
+    .filter((p) => !Number.isNaN(p.raw) && !Number.isNaN(p.value));
+  const hasDupeRaw = new Set(validPoints.map((p) => p.raw)).size !== validPoints.length;
+  const canSave = validPoints.length >= 2 && !hasDupeRaw;
+
+  // Reversing today's raw sensor value out of the currently-saved reading
+  // only works for the legacy linear form (scale/offset) — once a device
+  // has real calibrationPoints, interpolation isn't reliably invertible, so
+  // there's no raw figure to show or re-preview against the edited rows.
   const rawEntry = Object.values(device.latest ?? {})[0] ?? null;
-  // The device's `latest` value already has calibration applied, so back it
-  // out here to show the raw sensor figure alongside the live preview below.
-  const rawValue = rawEntry ? (rawEntry.value - device.calibrationOffset) / device.calibrationScale : null;
-  const previewValue = rawValue != null && offset !== "" && scale !== "" ? rawValue * Number(scale) + Number(offset) : null;
+  const usesLegacyCalibration = !(device.calibrationPoints && device.calibrationPoints.length >= 2);
+  const rawValue = rawEntry && usesLegacyCalibration
+    ? (rawEntry.value - device.calibrationOffset) / device.calibrationScale
+    : null;
+  const livePreview = rawValue != null && canSave
+    ? calibrate(rawValue, 1, 0, [...validPoints].sort((a, b) => a.raw - b.raw))
+    : null;
 
-  // Two-point entry ("at this raw reading, it should show as this") instead
-  // of making the installer compute scale/offset by hand — e.g. a 4-20mA
-  // pressure transducer rated 0-10 bar: 4 -> 0, 20 -> 10. For a tank probe,
-  // fill the tank, read the mA value, and set that as the high point; the
-  // line through both points gives scale/offset the same way it always did.
-  const [rawLow, setRawLow] = useState("4");
-  const [measLow, setMeasLow] = useState("0");
-  const [rawHigh, setRawHigh] = useState("20");
-  const [measHigh, setMeasHigh] = useState("");
+  const updateRow = (i: number, patch: Partial<CalPointRow>) =>
+    setRows((rs) => rs.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
+  const addRow = () => setRows((rs) => [...rs, { raw: "", value: "" }]);
+  const removeRow = (i: number) => setRows((rs) => rs.filter((_, idx) => idx !== i));
 
-  const pointsValid = rawLow !== "" && measLow !== "" && rawHigh !== "" && measHigh !== "" && Number(rawHigh) !== Number(rawLow);
-
-  const applyCalibration = async (computedOffset: number, computedScale: number) => {
+  const save = async () => {
+    if (!canSave) return;
     setSaving(true);
+    const sorted = validPoints.sort((a, b) => a.raw - b.raw);
     await fetch(`/api/telemetry-devices/${device.id}`, {
       method: "PATCH", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ calibrationOffset: computedOffset, calibrationScale: computedScale }),
+      body: JSON.stringify({ calibrationPoints: sorted, calibrationUnit: unit }),
     });
-    setOffset(String(computedOffset));
-    setScale(String(computedScale));
     setSaving(false);
     onChanged();
   };
-
-  const saveFromPoints = () => {
-    if (!pointsValid) return;
-    const r1 = Number(rawLow), m1 = Number(measLow), r2 = Number(rawHigh), m2 = Number(measHigh);
-    const computedScale = (m2 - m1) / (r2 - r1);
-    const computedOffset = m1 - computedScale * r1;
-    applyCalibration(computedOffset, computedScale);
-  };
-
-  const saveAdvanced = () => applyCalibration(Number(offset) || 0, Number(scale) || 1);
 
   return (
     <div className="field" style={{ marginTop: 14 }}>
       <span className="field-label">Sensor calibration</span>
       <p className="ds-note">
         Two points are enough — e.g. a 4-20mA pressure transducer rated 0-10 bar: 4 reads as 0, 20 reads as 10.
-        For a tank level probe: 4 reads as 0%, then fill the tank, note the mA reading, and set that as 100% — the rest is worked out automatically.
+        For a tank level probe: 4 reads as 0%, then fill the tank, note the mA reading, and set that as 100%.
+        Add more points to correct a sensor that isn&apos;t perfectly linear, or to extend past 100% for overfill.
       </p>
       {rawValue != null && (
-        <p className="ds-note">Raw sensor reading right now: {rawValue.toFixed(2)}{previewValue != null ? ` → shown as ${previewValue.toFixed(2)}` : ""}</p>
+        <p className="ds-note">Raw sensor reading right now: {rawValue.toFixed(2)}{livePreview != null ? ` → shown as ${livePreview.toFixed(2)}${unit === "bar" ? " bar" : "%"}` : ""}</p>
       )}
-      <div style={{ display: "flex", gap: 8 }}>
-        <label className="field" style={{ flex: 1 }}>
-          <span className="field-label">Raw (low)</span>
-          <input className="field-input small" type="number" value={rawLow} onChange={(e) => setRawLow(e.target.value)} />
-        </label>
-        <label className="field" style={{ flex: 1 }}>
-          <span className="field-label">Reads as</span>
-          <input className="field-input small" type="number" value={measLow} onChange={(e) => setMeasLow(e.target.value)} />
-        </label>
-      </div>
-      <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
-        <label className="field" style={{ flex: 1 }}>
-          <span className="field-label">Raw (high)</span>
-          <input className="field-input small" type="number" value={rawHigh} onChange={(e) => setRawHigh(e.target.value)} />
-        </label>
-        <label className="field" style={{ flex: 1 }}>
-          <span className="field-label">Reads as</span>
-          <input className="field-input small" type="number" value={measHigh} onChange={(e) => setMeasHigh(e.target.value)} placeholder="e.g. 100" />
-        </label>
-      </div>
-      <button className="save-btn small" onClick={saveFromPoints} disabled={saving || !pointsValid}>{saving ? "Saving…" : "Save calibration"}</button>
 
-      <button className="link-btn" style={{ marginTop: 10 }} onClick={() => setShowAdvanced((v) => !v)}>
-        {showAdvanced ? "Hide" : "Set scale/offset directly"}
-      </button>
-      {showAdvanced && (
-        <>
-          <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
-            <label className="field" style={{ flex: 1 }}>
-              <span className="field-label">Offset</span>
-              <input className="field-input small" type="number" value={offset} onChange={(e) => setOffset(e.target.value)} />
-            </label>
-            <label className="field" style={{ flex: 1 }}>
-              <span className="field-label">Scale</span>
-              <input className="field-input small" type="number" value={scale} onChange={(e) => setScale(e.target.value)} />
-            </label>
-          </div>
-          <button className="save-btn small" onClick={saveAdvanced} disabled={saving}>{saving ? "Saving…" : "Save scale/offset"}</button>
-        </>
-      )}
+      <div className="field" style={{ marginBottom: 10 }}>
+        <span className="field-label">Shown as</span>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button
+            className="save-btn small"
+            style={unit === "pct" ? undefined : { background: "transparent", color: "var(--ink)", border: "1px solid var(--paper-deep)" }}
+            onClick={() => setUnit("pct")}
+            type="button"
+          >
+            Percent
+          </button>
+          <button
+            className="save-btn small"
+            style={unit === "bar" ? undefined : { background: "transparent", color: "var(--ink)", border: "1px solid var(--paper-deep)" }}
+            onClick={() => setUnit("bar")}
+            type="button"
+          >
+            Bar
+          </button>
+        </div>
+      </div>
+
+      <div style={{ display: "flex", gap: 8, marginBottom: 4 }}>
+        <span className="field-label" style={{ flex: 1 }}>Raw</span>
+        <span className="field-label" style={{ flex: 1 }}>Reads as</span>
+        <span style={{ width: 28 }} />
+      </div>
+      {rows.map((r, i) => (
+        <div key={i} style={{ display: "flex", gap: 8, marginBottom: 6, alignItems: "center" }}>
+          <input className="field-input small" style={{ flex: 1 }} type="number" value={r.raw} onChange={(e) => updateRow(i, { raw: e.target.value })} />
+          <input className="field-input small" style={{ flex: 1 }} type="number" value={r.value} onChange={(e) => updateRow(i, { value: e.target.value })} placeholder={i === 0 ? "e.g. 0" : "e.g. 100"} />
+          <button className="link-btn" onClick={() => removeRow(i)} disabled={rows.length <= 2} aria-label="Remove point" style={{ width: 28, opacity: rows.length <= 2 ? 0.35 : 1 }}>
+            <Trash2 size={14} strokeWidth={1.75} />
+          </button>
+        </div>
+      ))}
+      <button className="link-btn" onClick={addRow}>+ Add calibration point</button>
+      {hasDupeRaw && <p className="ds-note" style={{ color: "var(--accent)" }}>Two points can&apos;t share the same raw value.</p>}
+
+      <div style={{ marginTop: 10 }}>
+        <button className="save-btn small" onClick={save} disabled={saving || !canSave}>{saving ? "Saving…" : "Save calibration"}</button>
+      </div>
     </div>
   );
 }
