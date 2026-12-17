@@ -43,11 +43,15 @@ export function todayStr() {
 
 export function withinRange(dateStr: string, rangeId: string) {
   const d = new Date(dateStr);
-  const today = new Date();
+  const now = new Date();
   if (rangeId === "all") return true;
-  if (rangeId === "ytd") return d.getFullYear() === today.getFullYear();
-  const cutoff = new Date(today);
+  if (rangeId === "ytd") return d.getFullYear() === now.getFullYear();
+  const cutoff = new Date(now);
+  if (rangeId === "6h") cutoff.setHours(cutoff.getHours() - 6);
+  if (rangeId === "24h") cutoff.setHours(cutoff.getHours() - 24);
+  if (rangeId === "7d") cutoff.setDate(cutoff.getDate() - 7);
   if (rangeId === "14d") cutoff.setDate(cutoff.getDate() - 14);
+  if (rangeId === "30d") cutoff.setDate(cutoff.getDate() - 30);
   if (rangeId === "1m") cutoff.setMonth(cutoff.getMonth() - 1);
   if (rangeId === "3m") cutoff.setMonth(cutoff.getMonth() - 3);
   if (rangeId === "6m") cutoff.setMonth(cutoff.getMonth() - 6);

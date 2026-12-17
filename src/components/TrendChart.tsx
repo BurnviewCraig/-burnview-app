@@ -20,6 +20,7 @@ export function TrendChart<R extends string = ChartRange>({
   height = 160,
   title,
   ranges,
+  tickFormatter,
 }: {
   points: TrendPoint[];
   range: R;
@@ -29,10 +30,15 @@ export function TrendChart<R extends string = ChartRange>({
   height?: number;
   title?: string;
   ranges?: readonly { id: R; label: string }[];
+  // Defaults to slicing a "YYYY-MM-DD" date down to "MM-DD" — pass one that
+  // formats a time instead for an intraday range (e.g. hour:minute), since
+  // every point sharing the same date makes month-day ticks meaningless.
+  tickFormatter?: (d: string) => string;
 }) {
   const rangeOptions = ranges ?? (MILK_CHART_RANGES as unknown as readonly { id: R; label: string }[]);
   const filtered = points.filter((p) => withinRange(p.date, range)).sort((a, b) => a.date.localeCompare(b.date));
   const tickInterval = Math.max(0, Math.ceil(filtered.length / 8) - 1);
+  const formatTick = tickFormatter ?? ((d: string) => d.slice(5));
 
   return (
     <div className="chart-card">
@@ -51,7 +57,7 @@ export function TrendChart<R extends string = ChartRange>({
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={filtered} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke={COLORS.paperDeep} />
-              <XAxis dataKey="date" tick={{ fontSize: 9, fill: COLORS.inkSoft }} tickFormatter={(d: string) => d.slice(5)} interval={tickInterval} />
+              <XAxis dataKey="date" tick={{ fontSize: 9, fill: COLORS.inkSoft }} tickFormatter={formatTick} interval={tickInterval} />
               <YAxis width={34} tick={{ fontSize: 9, fill: COLORS.inkSoft }} />
               <Tooltip
                 formatter={(v: number) => [`${v}${unit}`, yLabel]}

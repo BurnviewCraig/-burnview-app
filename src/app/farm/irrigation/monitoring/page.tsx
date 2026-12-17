@@ -2,22 +2,32 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Settings2, Trash2, X, Play, Square, Clock, Pencil, Zap, Leaf, CheckCircle2 } from "lucide-react";
+import { Settings2, Trash2, X, Play, Square, Clock, Pencil, Zap, Leaf, CheckCircle2, LineChart as LineChartIcon } from "lucide-react";
 import { Header } from "@/components/Header";
 import { Spinner } from "@/components/Spinner";
 import { AccessGate } from "@/components/AccessGate";
 import { TankGauge } from "@/components/TankGauge";
+import { TrendChart, type TrendPoint } from "@/components/TrendChart";
 import { useApi } from "@/lib/useApi";
 import { calibrate } from "@/lib/calibration";
 import type { Pump, PumpRuraflexMode, ScheduleWithLinks, SchedulePumpLink, PumpTrigger, TelemetryDevice, TriggerComparison, PumpCommandAction } from "@/lib/types";
 
 const METRIC_SUGGESTIONS = ["level_pct", "pressure_bar"];
+const HISTORY_RANGES = [
+  { id: "24h", label: "24h" },
+  { id: "7d", label: "7 days" },
+  { id: "30d", label: "30 days" },
+] as const;
+type HistoryRange = (typeof HISTORY_RANGES)[number]["id"];
+const HISTORY_RANGE_HOURS: Record<HistoryRange, number> = { "24h": 24, "7d": 24 * 7, "30d": 24 * 30 };
 // Every device here reports at least every 15s (TRB145 gateway poll) or on
-// its own push interval — 3x that plus a buffer is enough to absorb a
-// missed cycle or two without flagging live equipment as offline, while
-// still catching a genuinely unplugged/dead unit within about a minute
-// instead of the old 5-minute wait.
-const STALE_AFTER_MS = 60_000;
+// its own push interval, commonly around 60s for a TRB141 — this needs
+// real margin above that or a device flips offline/online every cycle on
+// ordinary timing jitter (a flat 60s threshold against a ~60s interval has
+// none at all). 150s absorbs a missed cycle or two without flagging live
+// equipment as offline, while still catching a genuinely unplugged/dead
+// unit within 2-3 minutes instead of the old 5-minute wait.
+const STALE_AFTER_MS = 150_000;
 const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -115,6 +125,9 @@ export default function MonitoringPage() {
   // Ruraflex tariff mode (ALL_HOURS/GREEN_ORANGE/GREEN_ONLY) for one pump —
   // same small-sheet pattern as schedules/triggers above.
   const [viewingRuraflexFor, setViewingRuraflexFor] = useState<Pump | null>(null);
+  // A device's own reading history as a line chart — any device (a tank, a
+  // pivot's pressure sensor, a pump's run-confirm), not just pumps.
+  const [viewingHistoryFor, setViewingHistoryFor] = useState<TelemetryDevice | null>(null);
 
   // Live monitoring, so keep pulling fresh readings/pump state on its own —
   // also what lets a Starting…/Stopping… label resolve into Running/Stopped
@@ -200,6 +213,7 @@ export default function MonitoringPage() {
                         onSchedule={(d) => d.pump && setViewingSchedulesFor(d.pump)}
                         onTriggers={(d) => d.pump && setViewingTriggersFor(d.pump)}
                         onRuraflex={(d) => d.pump && setViewingRuraflexFor(d.pump)}
+                        onHistory={setViewingHistoryFor}
                       />
                     ))}
                     {standalone.map((d) => (
@@ -211,6 +225,7 @@ export default function MonitoringPage() {
                         onSchedule={() => d.pump && setViewingSchedulesFor(d.pump)}
                         onTriggers={() => d.pump && setViewingTriggersFor(d.pump)}
                         onRuraflex={() => d.pump && setViewingRuraflexFor(d.pump)}
+                        onHistory={() => setViewingHistoryFor(d)}
                       />
                     ))}
                   </div>
@@ -261,14 +276,21 @@ export default function MonitoringPage() {
           onChanged={refetch}
         />
       )}
+
+      {viewingHistoryFor && (
+        <DeviceHistorySheet
+          device={viewingHistoryFor}
+          onClose={() => setViewingHistoryFor(null)}
+        />
+      )}
     </AccessGate>
   );
 }
 
 function DeviceCard({
-  device, onChanged, onConfigure, onSchedule, onTriggers, onRuraflex,
+  device, onChanged, onConfigure, onSchedule, onTriggers, onRuraflex, onHistory,
 }: {
-  device: TelemetryDevice; onChanged: () => void; onConfigure: () => void; onSchedule: () => void; onTriggers: () => void; onRuraflex: () => void;
+  device: TelemetryDevice; onChanged: () => void; onConfigure: () => void; onSchedule: () => void; onTriggers: () => void; onRuraflex: () => void; onHistory: () => void;
 }) {
   const [sending, setSending] = useState(false);
   const latestEntries = Object.values(device.latest ?? {});
@@ -305,13 +327,25 @@ function DeviceCard({
             </button>
           </>
         )}
+        <button className="link-btn" onClick={onHistory} aria-label={`${device.name} history`}>
+          <LineChartIcon size={15} strokeWidth={1.75} />
+        </button>
         <button className="link-btn" onClick={onConfigure} aria-label={`Configure ${device.name}`}>
           <Settings2 size={15} strokeWidth={1.75} />
         </button>
       </div>
 
       <div className="tm-card-body">
-        {pctEntry && <TankGauge pct={pctEntry.value} />}
+        {pctEntry && (
+          <button
+            className="link-btn"
+            onClick={onHistory}
+            aria-label={`${device.name} history`}
+            style={{ padding: 0, border: "none", background: "none", cursor: "pointer" }}
+          >
+            <TankGauge pct={pctEntry.value} />
+          </button>
+        )}
         <div className="tm-card-info">
           {device.pump ? (
             <span className={`tm-pump-state ${pumpStateClass(device.pump)}`}>
@@ -361,10 +395,11 @@ function DeviceCard({
 // distinct piece of equipment (the pump house) even though it reports
 // through the same pivot.
 function PivotCard({
-  pivotName, devices, onChanged, onConfigure, onSchedule, onTriggers, onRuraflex,
+  pivotName, devices, onChanged, onConfigure, onSchedule, onTriggers, onRuraflex, onHistory,
 }: {
   pivotName: string; devices: TelemetryDevice[]; onChanged: () => void; onConfigure: (d: TelemetryDevice) => void;
   onSchedule: (d: TelemetryDevice) => void; onTriggers: (d: TelemetryDevice) => void; onRuraflex: (d: TelemetryDevice) => void;
+  onHistory: (d: TelemetryDevice) => void;
 }) {
   const pumpDevice = devices.find((d) => d.pump) ?? null;
   const sensorDevices = devices.filter((d) => d !== pumpDevice);
@@ -389,6 +424,9 @@ function PivotCard({
               <div key={d.id} className="tm-pivot-sensor">
                 <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
                   <span className="tm-pivot-sensor-label" title={d.name}>{d.name}</span>
+                  <button className="link-btn" onClick={() => onHistory(d)} aria-label={`${d.name} history`}>
+                    <LineChartIcon size={12} strokeWidth={1.75} />
+                  </button>
                   <button className="link-btn" onClick={() => onConfigure(d)} aria-label={`Configure ${d.name}`}>
                     <Settings2 size={12} strokeWidth={1.75} />
                   </button>
@@ -414,6 +452,7 @@ function PivotCard({
           onSchedule={() => onSchedule(pumpDevice)}
           onTriggers={() => onTriggers(pumpDevice)}
           onRuraflex={() => onRuraflex(pumpDevice)}
+          onHistory={() => onHistory(pumpDevice)}
         />
       )}
     </div>
@@ -426,9 +465,9 @@ function PivotCard({
 // pump run" is the main day-to-day question
 // for a pivot's pump specifically.
 function PumpBox({
-  device, onChanged, onConfigure, onSchedule, onTriggers, onRuraflex,
+  device, onChanged, onConfigure, onSchedule, onTriggers, onRuraflex, onHistory,
 }: {
-  device: TelemetryDevice; onChanged: () => void; onConfigure: () => void; onSchedule: () => void; onTriggers: () => void; onRuraflex: () => void;
+  device: TelemetryDevice; onChanged: () => void; onConfigure: () => void; onSchedule: () => void; onTriggers: () => void; onRuraflex: () => void; onHistory: () => void;
 }) {
   const [sending, setSending] = useState(false);
   if (!device.pump) return null;
@@ -461,6 +500,9 @@ function PumpBox({
           </button>
           <button className="link-btn" onClick={onRuraflex} aria-label={`${device.name} Ruraflex mode`}>
             <Leaf size={13} strokeWidth={1.75} />
+          </button>
+          <button className="link-btn" onClick={onHistory} aria-label={`${device.name} history`}>
+            <LineChartIcon size={13} strokeWidth={1.75} />
           </button>
           <button className="link-btn" onClick={onConfigure} aria-label={`Configure ${device.name}`}>
             <Settings2 size={13} strokeWidth={1.75} />
@@ -1138,6 +1180,65 @@ function RuraflexModeSheet({ pump, onClose, onChanged }: { pump: Pump; onClose: 
           A tank running critically low still overrides this: give its Start trigger a safety-floor threshold
           (this pump&apos;s Triggers sheet) and it&apos;ll start regardless of the current tariff period.
         </p>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+// Opened from the small line-chart icon on any device — a tank, a pivot's
+// pressure sensor, a pump's run-confirm — not just pumps, since any reading
+// worth watching is worth seeing a trend for. run_confirm is excluded from
+// the metric picker: it's a step between 0/1, not a trend worth charting.
+function DeviceHistorySheet({ device, onClose }: { device: TelemetryDevice; onClose: () => void }) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const availableMetrics = Object.keys(device.latest ?? {}).filter((m) => m !== "run_confirm");
+  const [metric, setMetric] = useState(availableMetrics[0] ?? "");
+  const [range, setRange] = useState<HistoryRange>("24h");
+  const { data } = useApi<{ points: TrendPoint[] }>(
+    metric ? `/api/telemetry-devices/${device.id}/history?metric=${encodeURIComponent(metric)}&hours=${HISTORY_RANGE_HOURS[range]}` : null
+  );
+  if (!mounted) return null;
+
+  const unit = device.calibrationUnit === "bar" ? " bar" : metric.endsWith("_pct") || device.calibrationUnit === "pct" ? "%" : "";
+  const isIntraday = range === "24h";
+
+  return createPortal(
+    <div className="detail-sheet-overlay" onClick={onClose}>
+      <div className="detail-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="ds-head">
+          <h2>{device.name} history</h2>
+          <button className="close" onClick={onClose} aria-label="Close"><X size={18} /></button>
+        </div>
+
+        {availableMetrics.length > 1 && (
+          <div className="field" style={{ marginTop: 14 }}>
+            <span className="field-label">Metric</span>
+            <select className="field-input small" value={metric} onChange={(e) => setMetric(e.target.value)}>
+              {availableMetrics.map((m) => <option key={m} value={m}>{metricLabel(m)}</option>)}
+            </select>
+          </div>
+        )}
+
+        {!metric ? (
+          <p className="ds-note" style={{ marginTop: 14 }}>No readings yet.</p>
+        ) : !data ? (
+          <Spinner />
+        ) : (
+          <TrendChart
+            points={data.points}
+            range={range}
+            onRangeChange={setRange}
+            ranges={HISTORY_RANGES}
+            unit={unit}
+            yLabel={metricLabel(metric)}
+            height={200}
+            tickFormatter={isIntraday
+              ? (d: string) => new Date(d).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+              : (d: string) => d.slice(5, 10)}
+          />
+        )}
       </div>
     </div>,
     document.body
