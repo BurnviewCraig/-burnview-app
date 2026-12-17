@@ -8,12 +8,14 @@ const scheduleInclude = {
   pumps: { include: { pump: { select: { id: true, name: true } } } },
 };
 
+// farmId narrows to one farm's schedules (used by a pump's own quick
+// schedule view); omitted, returns every farm's — used by the top-level
+// Schedules manager, which links pumps across every farm.
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const farmId = searchParams.get("farmId");
-  if (!farmId) return NextResponse.json({ error: "farmId is required" }, { status: 400 });
   const schedules = await prisma.schedule.findMany({
-    where: { farmId },
+    where: farmId ? { farmId } : undefined,
     orderBy: { sortOrder: "asc" },
     include: scheduleInclude,
   });
