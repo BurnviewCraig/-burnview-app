@@ -1196,12 +1196,20 @@ function DeviceHistorySheet({ device, onClose }: { device: TelemetryDevice; onCl
   const availableMetrics = Object.keys(device.latest ?? {}).filter((m) => m !== "run_confirm");
   const [metric, setMetric] = useState(availableMetrics[0] ?? "");
   const [range, setRange] = useState<HistoryRange>("24h");
-  const { data } = useApi<{ points: TrendPoint[] }>(
+  const { data, refetch } = useApi<{ points: TrendPoint[] }>(
     metric ? `/api/telemetry-devices/${device.id}/history?metric=${encodeURIComponent(metric)}&hours=${HISTORY_RANGE_HOURS[range]}` : null
   );
+  // Keep pulling fresh readings while the sheet's open, same as the main
+  // page's own 15s self-refresh — otherwise the chart goes stale the moment
+  // it's opened instead of tracking what's actually happening right now.
+  useEffect(() => {
+    const id = setInterval(refetch, 15_000);
+    return () => clearInterval(id);
+  }, [refetch]);
   if (!mounted) return null;
 
-  const unit = device.calibrationUnit === "bar" ? " bar" : metric.endsWith("_pct") || device.calibrationUnit === "pct" ? "%" : "";
+  const isPct = metric.endsWith("_pct") || device.calibrationUnit === "pct";
+  const unit = device.calibrationUnit === "bar" ? " bar" : isPct ? "%" : "";
   const isIntraday = range === "24h";
 
   return createPortal(
@@ -1234,6 +1242,8 @@ function DeviceHistorySheet({ device, onClose }: { device: TelemetryDevice; onCl
             unit={unit}
             yLabel={metricLabel(metric)}
             height={200}
+            dotMode="endpoint"
+            yDomain={isPct ? [0, 100] : undefined}
             tickFormatter={isIntraday
               ? (d: string) => new Date(d).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
               : (d: string) => d.slice(5, 10)}

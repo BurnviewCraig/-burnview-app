@@ -21,6 +21,8 @@ export function TrendChart<R extends string = ChartRange>({
   title,
   ranges,
   tickFormatter,
+  yDomain,
+  dotMode = "all",
 }: {
   points: TrendPoint[];
   range: R;
@@ -34,11 +36,29 @@ export function TrendChart<R extends string = ChartRange>({
   // formats a time instead for an intraday range (e.g. hour:minute), since
   // every point sharing the same date makes month-day ticks meaningless.
   tickFormatter?: (d: string) => string;
+  // Fixed y-axis range (e.g. [0, 100] for a percentage) instead of
+  // auto-scaling to the data's own min/max — lets a reading that's
+  // currently hovering near one end still read against its full range.
+  yDomain?: [number, number];
+  // "all" (default, unchanged for existing callers): a dot at every point.
+  // "endpoint": just the line, with one dot marking the latest reading —
+  // for a dense, frequently-sampled series where per-point dots are noise.
+  // "none": no dots at all.
+  dotMode?: "all" | "endpoint" | "none";
 }) {
   const rangeOptions = ranges ?? (MILK_CHART_RANGES as unknown as readonly { id: R; label: string }[]);
   const filtered = points.filter((p) => withinRange(p.date, range)).sort((a, b) => a.date.localeCompare(b.date));
   const tickInterval = Math.max(0, Math.ceil(filtered.length / 8) - 1);
   const formatTick = tickFormatter ?? ((d: string) => d.slice(5));
+  const lastIndex = filtered.length - 1;
+  const dot =
+    dotMode === "none" ? false :
+    dotMode === "endpoint"
+      ? (props: { cx?: number; cy?: number; index?: number }) =>
+          props.index === lastIndex
+            ? <circle key="endpoint" cx={props.cx} cy={props.cy} r={4} fill={COLORS.normal} stroke={COLORS.card} strokeWidth={2} />
+            : <circle key={props.index} cx={props.cx} cy={props.cy} r={0} />
+      : { r: 2 };
 
   return (
     <div className="chart-card">
@@ -58,12 +78,12 @@ export function TrendChart<R extends string = ChartRange>({
             <LineChart data={filtered} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke={COLORS.paperDeep} />
               <XAxis dataKey="date" tick={{ fontSize: 9, fill: COLORS.inkSoft }} tickFormatter={formatTick} interval={tickInterval} />
-              <YAxis width={34} tick={{ fontSize: 9, fill: COLORS.inkSoft }} />
+              <YAxis width={34} tick={{ fontSize: 9, fill: COLORS.inkSoft }} domain={yDomain ?? ["auto", "auto"]} />
               <Tooltip
                 formatter={(v: number) => [`${v}${unit}`, yLabel]}
                 contentStyle={{ fontSize: 11, background: COLORS.card, border: `1px solid ${COLORS.paperDeep}` }}
               />
-              <Line type="monotone" dataKey="value" stroke={COLORS.normal} strokeWidth={1.75} dot={{ r: 2 }} isAnimationActive={false} />
+              <Line type="monotone" dataKey="value" stroke={COLORS.normal} strokeWidth={1.75} dot={dot} isAnimationActive={false} />
             </LineChart>
           </ResponsiveContainer>
         </div>
