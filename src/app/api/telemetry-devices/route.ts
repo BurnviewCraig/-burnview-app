@@ -26,7 +26,14 @@ export async function GET() {
     });
     const byMetric: Record<string, unknown> = {};
     for (const r of rows) {
-      if (!byMetric[r.metric]) byMetric[r.metric] = { ...r, value: r.value * d.calibrationScale + d.calibrationOffset };
+      if (!byMetric[r.metric]) {
+        // run_confirm is a digital 0/1 run-confirmation signal, not an
+        // analog reading — a device's calibration is meant for its sensor
+        // channel (e.g. pressure), so applying it here too would turn a
+        // plain on/off into a meaningless calibrated number.
+        const value = r.metric === "run_confirm" ? r.value : r.value * d.calibrationScale + d.calibrationOffset;
+        byMetric[r.metric] = { ...r, value };
+      }
     }
     latestByDevice.set(d.id, byMetric);
   }

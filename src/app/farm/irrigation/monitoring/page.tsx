@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Settings2, Trash2, X, Play, Square, Clock, Pencil, Zap, Leaf } from "lucide-react";
+import { Settings2, Trash2, X, Play, Square, Clock, Pencil, Zap, Leaf, CheckCircle2 } from "lucide-react";
 import { Header } from "@/components/Header";
 import { Spinner } from "@/components/Spinner";
 import { AccessGate } from "@/components/AccessGate";
@@ -63,14 +63,31 @@ function pumpStateClass(pump: Pump): string {
 
 function metricLabel(metric: string): string {
   if (metric === "level_pct") return "Level";
-  if (metric === "pressure_bar") return "Pressure";
+  if (metric === "pressure_bar" || metric === "pressure") return "Pressure";
+  if (metric === "run_confirm") return "Run confirm";
   return metric;
 }
 
 function formatValue(metric: string, value: number): string {
   if (metric.endsWith("_pct")) return `${value.toFixed(1)}%`;
-  if (metric.endsWith("_bar")) return `${value.toFixed(1)} bar`;
+  if (metric.endsWith("_bar") || metric === "pressure") return `${value.toFixed(1)} bar`;
+  if (metric === "run_confirm") return value > 0 ? "Running" : "Stopped";
   return String(value);
+}
+
+// run_confirm is just a confirmed-running signal, not a figure worth a
+// label+value pair — a green tick when it's asserted, nothing when it isn't
+// (there's already a Stop/Start button and status dot elsewhere for "off").
+function MetricTag({ metric, value, className = "tm-card-sub" }: { metric: string; value: number; className?: string }) {
+  if (metric === "run_confirm") {
+    if (value <= 0) return null;
+    return (
+      <span className={className} style={{ color: "var(--normal)", display: "inline-flex", alignItems: "center", gap: 4 }}>
+        <CheckCircle2 size={13} strokeWidth={2} /> Run confirmed
+      </span>
+    );
+  }
+  return <span className={className}>{metricLabel(metric)}: {formatValue(metric, value)}</span>;
 }
 
 export default function MonitoringPage() {
@@ -299,7 +316,7 @@ function DeviceCard({
           ) : null}
           {pctEntry && <span className="tm-card-sub">Input {pctEntry.value.toFixed(2)}%</span>}
           {latestEntries.filter((e) => e !== pctEntry).map((e) => (
-            <span key={e.metric} className="tm-card-sub">{metricLabel(e.metric)}: {formatValue(e.metric, e.value)}</span>
+            <MetricTag key={e.metric} metric={e.metric} value={e.value} />
           ))}
           <span className="tm-card-sub">
             {mostRecent ? timeAgo(mostRecent.recordedAt) : "No data yet"}
@@ -374,7 +391,7 @@ function PivotCard({
                   <span className="tm-card-sub">No data yet</span>
                 ) : (
                   entries.map((e) => (
-                    <span key={e.metric} className="tm-pivot-sensor-value">{metricLabel(e.metric)}: {formatValue(e.metric, e.value)}</span>
+                    <MetricTag key={e.metric} metric={e.metric} value={e.value} className="tm-pivot-sensor-value" />
                   ))
                 )}
               </div>
@@ -445,7 +462,7 @@ function PumpBox({
         </div>
       </div>
       {latestEntries.map((e) => (
-        <span key={e.metric} className="tm-card-sub">{metricLabel(e.metric)}: {formatValue(e.metric, e.value)}</span>
+        <MetricTag key={e.metric} metric={e.metric} value={e.value} />
       ))}
       <span className="tm-card-sub">
         {mostRecent ? timeAgo(mostRecent.recordedAt) : "No data yet"}
