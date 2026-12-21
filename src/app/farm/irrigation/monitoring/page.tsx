@@ -1243,7 +1243,11 @@ function DeviceHistorySheet({ device, onClose }: { device: TelemetryDevice; onCl
             yLabel={metricLabel(metric)}
             height={200}
             dotMode="endpoint"
-            yDomain={isPct ? [0, 100] : undefined}
+            // 0-100 normally, but stretched upward when a reading actually
+            // overflows past 100% (e.g. a tank that kept filling while
+            // telemetry was down) -- a fixed [0,100] domain would otherwise
+            // just clip the line off instead of showing the overflow.
+            yDomain={isPct ? [0, Math.max(100, ...data.points.map((p) => p.value))] : undefined}
             tickFormatter={isIntraday
               ? (d: string) => new Date(d).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
               : (d: string) => d.slice(5, 10)}
