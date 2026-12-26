@@ -61,16 +61,49 @@ function timeAgo(iso: string): string {
 // "Starting…"/"Stopping…" until the device's own run-confirmation agrees or
 // the worker times it out after 2 minutes (checkStaleCommands), at which
 // point pump.running reverts and this falls back to plain Running/Stopped.
-function pumpStateLabel(pump: Pump): string {
+function pumpStateLabel(pump: Pump, device?: TelemetryDevice): string {
   if (pump.pendingCommand?.action === "START") return "Starting…";
   if (pump.pendingCommand?.action === "STOP") return "Stopping…";
+  if (device && boreholeCycle(device)?.resting) return "Borehole rest";
   return pump.running ? "Running" : "Stopped";
 }
 
-function pumpStateClass(pump: Pump): string {
+function pumpStateClass(pump: Pump, device?: TelemetryDevice): string {
   if (pump.pendingCommand) return "pending";
+  if (device && boreholeCycle(device)?.resting) return "pending";
   return pump.running ? "running" : "stopped";
 }
+
+// A borehole TRB141 (modbusGateway.cycle set) runs its own cycle on-board:
+// pump.running is the "Run" flag the app switched on, and the device pushes
+// pump_relay 1/0 each time it actually switches the pump. Run on + relay off
+// = the device's own scheduled "Borehole rest", not a fault. `until` is the
+// expected next switch (relay change time + run/rest length) — an estimate,
+// since the device's own timer is the authority.
+function boreholeCycle(device: TelemetryDevice): { resting: boolean; until: Date | null } | null {
+  const cycle = device.modbusGateway?.cycle;
+  if (!cycle || !device.pump?.running) return null;
+  const relay = device.latest?.pump_relay;
+  if (!relay) return { resting: false, until: null };
+  const resting = relay.value <= 0;
+  const hours = resting ? cycle.restHours : cycle.runHours;
+  return { resting, until: new Date(new Date(relay.recordedAt).getTime() + hours * 3_600_000) };
+}
+
+function BoreholeCycleNote({ device }: { device: TelemetryDevice }) {
+  const state = boreholeCycle(device);
+  if (!state?.until || device.pump?.pendingCommand) return null;
+  const at = state.until.toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Johannesburg" });
+  return (
+    <span className="tm-card-sub" style={{ color: state.resting ? "var(--water)" : "var(--normal)" }}>
+      {state.resting ? `Resting the borehole — back on about ${at}` : `Pumping — rest starts about ${at}`}
+    </span>
+  );
+}
+
+// Metrics that drive the pump state label itself rather than being worth
+// their own readout line.
+const HIDDEN_METRICS = new Set(["pump_relay", "run_enabled"]);
 
 function metricLabel(metric: string): string {
   if (metric === "level_pct") return "Level";
@@ -348,14 +381,14 @@ function DeviceCard({
         )}
         <div className="tm-card-info">
           {device.pump ? (
-            <span className={`tm-pump-state ${pumpStateClass(device.pump)}`}>
-              {pumpStateLabel(device.pump)}
+            <span className={`tm-pump-state ${pumpStateClass(device.pump, device)}`}>
+              {pumpStateLabel(device.pump, device)}
             </span>
           ) : !pctEntry && mostRecent ? (
             <span className="tm-pump-state">{formatValue(mostRecent.metric, mostRecent.value, device.calibrationUnit)}</span>
           ) : null}
           {pctEntry && <span className="tm-card-sub">Input {pctEntry.value.toFixed(2)}%</span>}
-          {latestEntries.filter((e) => e !== pctEntry).map((e) => (
+          {latestEntries.filter((e) => e !== pctEntry && !HIDDEN_METRICS.has(e.metric)).map((e) => (
             <MetricTag key={e.metric} metric={e.metric} value={e.value} unit={device.calibrationUnit} />
           ))}
           <span className="tm-card-sub">
@@ -367,6 +400,7 @@ function DeviceCard({
               Stopped itself — won&apos;t auto-restart until you tap Start
             </span>
           )}
+          {device.pump && <BoreholeCycleNote device={device} />}
           {device.pump && <ActiveScheduleNote pump={device.pump} />}
         </div>
       </div>
@@ -488,8 +522,8 @@ function PumpBox({
   return (
     <div className="tm-pivot-pump-box">
       <div className="tm-pivot-pump-head">
-        <span className={`tm-pump-state ${pumpStateClass(pump)}`}>
-          {pump.pendingCommand ? pumpStateLabel(pump) : pump.running ? "Pump running" : "Pump stopped"}
+        <span className={`tm-pump-state ${pumpStateClass(pump, device)}`}>
+          {pump.pendingCommand || boreholeCycle(device)?.resting ? pumpStateLabel(pump, device) : pump.running ? "Pump running" : "Pump stopped"}
         </span>
         <div style={{ display: "flex", gap: 6 }}>
           <button className="link-btn" onClick={onSchedule} aria-label={`${device.name} schedules`}>
@@ -509,7 +543,7 @@ function PumpBox({
           </button>
         </div>
       </div>
-      {latestEntries.map((e) => (
+      {latestEntries.filter((e) => !HIDDEN_METRICS.has(e.metric)).map((e) => (
         <MetricTag key={e.metric} metric={e.metric} value={e.value} unit={device.calibrationUnit} />
       ))}
       <span className="tm-card-sub">
@@ -522,6 +556,7 @@ function PumpBox({
         </span>
       )}
 
+      <BoreholeCycleNote device={device} />
       <ActiveScheduleNote pump={pump} />
 
       <div className="tm-card-actions">

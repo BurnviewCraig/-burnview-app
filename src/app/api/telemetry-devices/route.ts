@@ -6,6 +6,8 @@ import { calibrate } from "@/lib/calibration";
 export const dynamic = "force-dynamic";
 
 const PUMP_KINDS = new Set(["PUMP_CONTROLLER", "PIVOT_CONTROLLER"]);
+// Plain 0/1 states (run-confirmation, borehole pump relay / Run flag) — never calibrated.
+const DIGITAL_METRICS = new Set(["run_confirm", "pump_relay", "run_enabled"]);
 
 export async function GET() {
   const devices = await prisma.telemetryDevice.findMany({
@@ -32,7 +34,7 @@ export async function GET() {
         // analog reading — a device's calibration is meant for its sensor
         // channel (e.g. pressure), so applying it here too would turn a
         // plain on/off into a meaningless calibrated number.
-        const value = r.metric === "run_confirm" ? r.value : calibrate(r.value, d.calibrationScale, d.calibrationOffset, d.calibrationPoints);
+        const value = DIGITAL_METRICS.has(r.metric) ? r.value : calibrate(r.value, d.calibrationScale, d.calibrationOffset, d.calibrationPoints);
         byMetric[r.metric] = { ...r, value };
       }
     }

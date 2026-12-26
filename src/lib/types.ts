@@ -462,6 +462,10 @@ export type TelemetryDevice = {
   pivotId: string | null;
   pivot?: { id: string; name: string } | null;
   pump: Pump | null;
+  // See TelemetryDevice.modbusGateway in the schema. `cycle` is set only for
+  // a device that runs its own on/rest cycle on-board (Stockton borehole
+  // TRB141) — the app just reads its shape to label "Borehole rest".
+  modbusGateway?: { serial: string; cycle?: { runHours: number; restHours: number } } | null;
   // Latest reading per metric, e.g. { level_pct: {...}, pressure_bar: {...} } — filled in by the API, not stored.
   latest?: Record<string, TelemetryReading>;
 };
