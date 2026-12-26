@@ -141,7 +141,9 @@ function MetricTag({ metric, value, unit, className = "tm-card-sub" }: { metric:
 
 export default function MonitoringPage() {
   const { data, loading, refetch } = useApi<{ devices: TelemetryDevice[] }>("/api/telemetry-devices");
-  const devices = data?.devices ?? [];
+  // Switched-off devices (Settings -> Telemetry, active=false) keep their
+  // history but are hidden here — only the settings page lists them.
+  const devices = (data?.devices ?? []).filter((d) => d.active);
   const [configuring, setConfiguring] = useState<TelemetryDevice | null>(null);
   // One global schedule manager (every pump, across every farm) opened from
   // the page's own Settings icon — not per-farm, not per-pump.

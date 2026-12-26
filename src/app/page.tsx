@@ -46,7 +46,7 @@ export default function HomePage() {
   // the same TANK_SENSOR kind (level/pressure only, no control output) —
   // those belong to a pivot card inside Irrigation, not the home preview.
   const { data: telemetryData } = useApi<{ devices: TelemetryDevice[] }>("/api/telemetry-devices");
-  const stockTanks = (telemetryData?.devices ?? []).filter((d) => d.kind === "TANK_SENSOR" && !d.pivotId);
+  const stockTanks = (telemetryData?.devices ?? []).filter((d) => d.active && d.kind === "TANK_SENSOR" && !d.pivotId);
 
   return (
     <div className="screen home">
