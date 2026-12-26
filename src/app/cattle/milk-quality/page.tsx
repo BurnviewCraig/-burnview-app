@@ -6,7 +6,7 @@ import { Spinner } from "@/components/Spinner";
 import { AccessGate } from "@/components/AccessGate";
 import { TrendChart, type ChartRange } from "@/components/TrendChart";
 import { useApi } from "@/lib/useApi";
-import { FARM_TANKS, aggregateFarmQuality, latestQualityValue, type QualityMetricField } from "@/lib/milkQuality";
+import { FARM_TANKS, aggregateFarmQuality, rollingAverage, latestQualityValue, type QualityMetricField } from "@/lib/milkQuality";
 import type { Farm, MilkQualityEntry } from "@/lib/types";
 
 const ALL_FARMS_ID = "__all__";
@@ -64,7 +64,7 @@ function MilkQualityPageInner() {
     <div className="screen">
       <Header title="Milk quality" backHref="/cattle" />
       <p className="ds-note" style={{ padding: "12px 18px 0" }}>
-        From Clover&apos;s weekly quality card — butterfat, protein, MUN, bactoscan and more. Burnview combines its two Clover tanks and its Creighton Cheese Factory line, weighted by litres.
+        From Clover&apos;s weekly quality card — butterfat, protein, MUN, bactoscan and more. Burnview combines its two Clover tanks and its Creighton Cheese Factory line, weighted by litres. The trend below is a 14-day rolling average, so it shows the direction each metric is heading rather than day-to-day noise.
       </p>
 
       <div className="tabs">
@@ -84,9 +84,7 @@ function MilkQualityPageInner() {
         {shownFarms.length === 0 && <p className="ds-note" style={{ padding: "12px 18px" }}>No quality card data yet.</p>}
         {shownFarms.map((f) => {
           const rows = qualityByFarm.get(f.slug) ?? [];
-          const points = rows
-            .filter((r) => r[metric as QualityMetricField] != null)
-            .map((r) => ({ date: r.date, value: r[metric as QualityMetricField] as number }));
+          const points = rollingAverage(rows, metric as QualityMetricField, 14);
 
           return (
             <div key={f.id} style={{ padding: "6px 18px 14px" }}>

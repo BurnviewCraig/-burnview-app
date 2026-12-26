@@ -98,6 +98,29 @@ export function ecmTrend(litresTrend: { date: string; value: number }[], quality
   return result;
 }
 
+function addDays(dateStr: string, days: number) {
+  const d = new Date(dateStr + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+// Clover only samples a couple of times a week, so a raw day-to-day line is
+// mostly noise. This re-expresses each actual sample as the average of every
+// sample in the trailing `windowDays` calendar days (not a fixed sample
+// count), which is what actually shows whether a metric is trending up or
+// down rather than just jumping between individual readings.
+export function rollingAverage(rows: FarmQualityRow[], field: QualityMetricField, windowDays = 14) {
+  const samples = rows.filter((r) => r[field] != null).map((r) => ({ date: r.date, value: r[field] as number }));
+  const result: { date: string; value: number }[] = [];
+  for (const sample of samples) {
+    const windowStart = addDays(sample.date, -(windowDays - 1));
+    const inWindow = samples.filter((s) => s.date >= windowStart && s.date <= sample.date);
+    const avg = inWindow.reduce((s, v) => s + v.value, 0) / inWindow.length;
+    result.push({ date: sample.date, value: Math.round(avg * 100) / 100 });
+  }
+  return result;
+}
+
 export function latestQualityValue(rows: FarmQualityRow[], field: QualityMetricField) {
   for (let i = rows.length - 1; i >= 0; i--) {
     const v = rows[i][field];

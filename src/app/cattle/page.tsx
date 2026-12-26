@@ -8,7 +8,7 @@ import { Spinner } from "@/components/Spinner";
 import { AccessGate } from "@/components/AccessGate";
 import { TrendChart, type ChartRange } from "@/components/TrendChart";
 import { useApi } from "@/lib/useApi";
-import { FARM_TANKS, aggregateFarmQuality, ecmPerLitre, ecmTrend, latestQualityValue } from "@/lib/milkQuality";
+import { FARM_TANKS, aggregateFarmQuality, ecmPerLitre, ecmTrend, rollingAverage } from "@/lib/milkQuality";
 import type { Farm, CattleGroup, CattleSummary, MilkQualityEntry } from "@/lib/types";
 
 const ALL_FARMS_ID = "__all__";
@@ -35,8 +35,14 @@ function SummaryPanel({ farmId, label, slug }: { farmId: string | null; label: s
   const qualityEntries = qualityData?.entries ?? [];
   const qualityTanks = slug ? FARM_TANKS[slug] ?? [] : Object.values(FARM_TANKS).flat();
   const qualityRows = useMemo(() => aggregateFarmQuality(qualityEntries, qualityTanks), [qualityEntries, qualityTanks]);
-  const latestButterfat = latestQualityValue(qualityRows, "butterfatPct");
-  const latestProtein = latestQualityValue(qualityRows, "proteinPct");
+  // A single latest sample can be a one-off outlier (Clover only tests a
+  // couple of times a week), so the stat tile and the ECM calc both use a
+  // 14-day rolling average's most recent point instead of the raw last
+  // reading — same smoothing as the Milk quality page's trend chart.
+  const butterfatTrend = useMemo(() => rollingAverage(qualityRows, "butterfatPct", 14), [qualityRows]);
+  const proteinTrend = useMemo(() => rollingAverage(qualityRows, "proteinPct", 14), [qualityRows]);
+  const latestButterfat = butterfatTrend.length ? butterfatTrend[butterfatTrend.length - 1] : null;
+  const latestProtein = proteinTrend.length ? proteinTrend[proteinTrend.length - 1] : null;
   const currentEcm =
     current?.litresPerCow != null && latestButterfat && latestProtein
       ? Math.round(current.litresPerCow * ecmPerLitre(latestButterfat.value, latestProtein.value) * 10) / 10
@@ -64,8 +70,8 @@ function SummaryPanel({ farmId, label, slug }: { farmId: string | null; label: s
         <div><span className="wib-k">Dairy meal</span><span className="wib-v">{current?.dairyMealKg ?? "—"}{current?.dairyMealKg != null ? "kg" : ""}</span></div>
         <div><span className="wib-k">g / litre</span><span className="wib-v">{current?.gramsPerLitre ?? "—"}</span></div>
         <div><span className="wib-k">Days in milk</span><span className="wib-v">{current?.avgDaysInMilk ?? "—"}</span></div>
-        <div><span className="wib-k">Butterfat</span><span className="wib-v">{latestButterfat ? `${Math.round(latestButterfat.value * 100) / 100}%` : "—"}</span></div>
-        <div><span className="wib-k">Protein</span><span className="wib-v">{latestProtein ? `${Math.round(latestProtein.value * 100) / 100}%` : "—"}</span></div>
+        <div><span className="wib-k">Butterfat (14d avg)</span><span className="wib-v">{latestButterfat ? `${Math.round(latestButterfat.value * 100) / 100}%` : "—"}</span></div>
+        <div><span className="wib-k">Protein (14d avg)</span><span className="wib-v">{latestProtein ? `${Math.round(latestProtein.value * 100) / 100}%` : "—"}</span></div>
       </div>
 
       <div className="chip-wrap" style={{ marginBottom: 8 }}>
