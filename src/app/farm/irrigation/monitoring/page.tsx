@@ -68,6 +68,13 @@ function pumpStateLabel(pump: Pump, device?: TelemetryDevice): string {
   return pump.running ? "Running" : "Stopped";
 }
 
+// The button follows a command in flight, not just pump.running: right after
+// Start is pressed (and until the device confirms or the worker gives up) it
+// shows Stop, so a Start that is still being delivered can always be cancelled.
+function showStopButton(pump: { running: boolean; pendingCommand: { action: string } | null }) {
+  return pump.pendingCommand ? pump.pendingCommand.action === "START" : pump.running;
+}
+
 function pumpStateClass(pump: Pump, device?: TelemetryDevice): string {
   if (pump.pendingCommand) return "pending";
   if (device && boreholeCycle(device)?.resting) return "pending";
@@ -409,7 +416,7 @@ function DeviceCard({
 
       {device.pump && (
         <div className="tm-card-actions">
-          {device.pump.running ? (
+          {showStopButton(device.pump) ? (
             <button className="tm-pump-btn stop" onClick={() => sendCommand("STOP")} disabled={sending}>
               <Square size={13} /> Stop
             </button>
@@ -562,7 +569,7 @@ function PumpBox({
       <ActiveScheduleNote pump={pump} />
 
       <div className="tm-card-actions">
-        {pump.running ? (
+        {showStopButton(pump) ? (
           <button className="tm-pump-btn stop" onClick={() => sendCommand("STOP")} disabled={sending}>
             <Square size={13} /> Stop
           </button>

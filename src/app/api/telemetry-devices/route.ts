@@ -50,11 +50,13 @@ export async function GET() {
   const pumpIds = devices.map((d) => d.pump?.id).filter((id): id is string => !!id);
   if (pumpIds.length) {
     const pending = await prisma.pumpCommand.findMany({
-      where: { pumpId: { in: pumpIds }, status: "SENT" },
-      orderBy: { sentAt: "desc" },
+      // PENDING too (pressed in the app, worker not yet through to the
+      // device) — otherwise the app shows nothing happening for that time.
+      where: { pumpId: { in: pumpIds }, status: { in: ["PENDING", "SENT"] } },
+      orderBy: { requestedAt: "desc" },
     });
     for (const cmd of pending) {
-      if (!pendingByPumpId.has(cmd.pumpId)) pendingByPumpId.set(cmd.pumpId, { action: cmd.action, sentAt: cmd.sentAt! });
+      if (!pendingByPumpId.has(cmd.pumpId)) pendingByPumpId.set(cmd.pumpId, { action: cmd.action, sentAt: cmd.sentAt ?? cmd.requestedAt });
     }
   }
 
