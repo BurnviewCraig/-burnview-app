@@ -250,6 +250,7 @@ export const ORDER_NUMBER_ISSUERS = [
   { name: "Hayden", prefix: "HS" },
   { name: "Thomas", prefix: "TS" },
   { name: "Thilila", prefix: "TD" },
+  { name: "Dean", prefix: "DF" },
 ] as const;
 
 // Eskom account number -> the transformer/site name Craig gave for it.
