@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 const PUMP_KINDS = new Set(["PUMP_CONTROLLER", "PIVOT_CONTROLLER"]);
 // Plain 0/1 states (run-confirmation, borehole pump relay / Run flag) — never calibrated.
-const DIGITAL_METRICS = new Set(["run_confirm", "pump_relay", "run_enabled"]);
+const DIGITAL_METRICS = new Set(["run_confirm", "pump_relay", "run_enabled", "heartbeat"]);
 
 export async function GET() {
   const devices = await prisma.telemetryDevice.findMany({
@@ -22,11 +22,17 @@ export async function GET() {
   // TelemetryReading.value is always the untouched raw figure.
   const latestByDevice = new Map<string, Record<string, unknown>>();
   for (const d of devices) {
-    const rows = await prisma.telemetryReading.findMany({
-      where: { deviceId: d.id },
-      orderBy: { recordedAt: "desc" },
-      take: 20, // small cushion in case a device reports more than one metric
-    });
+    // The borehole's 15-minute "heartbeat" (worker pollBoreholes) is fetched
+    // on its own so it can never push real metrics out of these 20 rows.
+    const [metricRows, heartbeat] = await Promise.all([
+      prisma.telemetryReading.findMany({
+        where: { deviceId: d.id, metric: { not: "heartbeat" } },
+        orderBy: { recordedAt: "desc" },
+        take: 20, // small cushion in case a device reports more than one metric
+      }),
+      prisma.telemetryReading.findFirst({ where: { deviceId: d.id, metric: "heartbeat" }, orderBy: { recordedAt: "desc" } }),
+    ]);
+    const rows = heartbeat ? [...metricRows, heartbeat] : metricRows;
     const byMetric: Record<string, unknown> = {};
     for (const r of rows) {
       if (!byMetric[r.metric]) {

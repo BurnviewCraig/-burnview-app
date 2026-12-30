@@ -28,6 +28,13 @@ const HISTORY_RANGE_HOURS: Record<HistoryRange, number> = { "24h": 24, "7d": 24 
 // equipment as offline, while still catching a genuinely unplugged/dead
 // unit within 2-3 minutes instead of the old 5-minute wait.
 const STALE_AFTER_MS = 150_000;
+// A borehole TRB141 only pushes on change; the worker checks it every
+// 15 minutes (modbusGateway.cycle.pollMinutes) and records a heartbeat, so
+// it counts as offline only after missing two of those.
+function staleAfterMs(device: TelemetryDevice): number {
+  const cycle = device.modbusGateway?.cycle as { pollMinutes?: number } | undefined;
+  return cycle ? ((cycle.pollMinutes ?? 15) * 2 + 5) * 60_000 : STALE_AFTER_MS;
+}
 const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -110,7 +117,7 @@ function BoreholeCycleNote({ device }: { device: TelemetryDevice }) {
 
 // Metrics that drive the pump state label itself rather than being worth
 // their own readout line.
-const HIDDEN_METRICS = new Set(["pump_relay", "run_enabled"]);
+const HIDDEN_METRICS = new Set(["pump_relay", "run_enabled", "heartbeat"]);
 
 function metricLabel(metric: string): string {
   if (metric === "level_pct") return "Level";
@@ -337,7 +344,7 @@ function DeviceCard({
   const [sending, setSending] = useState(false);
   const latestEntries = Object.values(device.latest ?? {});
   const mostRecent = latestEntries.sort((a, b) => (a.recordedAt < b.recordedAt ? 1 : -1))[0] ?? null;
-  const isLive = mostRecent ? Date.now() - new Date(mostRecent.recordedAt).getTime() < STALE_AFTER_MS : false;
+  const isLive = mostRecent ? Date.now() - new Date(mostRecent.recordedAt).getTime() < staleAfterMs(device) : false;
 
   const sendCommand = async (action: PumpCommandAction) => {
     if (!device.pump) return;
@@ -449,7 +456,7 @@ function PivotCard({
 
   const allLatest = devices.flatMap((d) => Object.values(d.latest ?? {}));
   const mostRecent = allLatest.sort((a, b) => (a.recordedAt < b.recordedAt ? 1 : -1))[0] ?? null;
-  const isLive = mostRecent ? Date.now() - new Date(mostRecent.recordedAt).getTime() < STALE_AFTER_MS : false;
+  const isLive = mostRecent ? Date.now() - new Date(mostRecent.recordedAt).getTime() < Math.max(...devices.map(staleAfterMs)) : false;
 
   return (
     <div className="tm-pivot-card">
@@ -517,7 +524,7 @@ function PumpBox({
   const pump = device.pump;
   const latestEntries = Object.values(device.latest ?? {});
   const mostRecent = latestEntries.sort((a, b) => (a.recordedAt < b.recordedAt ? 1 : -1))[0] ?? null;
-  const isLive = mostRecent ? Date.now() - new Date(mostRecent.recordedAt).getTime() < STALE_AFTER_MS : false;
+  const isLive = mostRecent ? Date.now() - new Date(mostRecent.recordedAt).getTime() < staleAfterMs(device) : false;
 
   const sendCommand = async (action: PumpCommandAction) => {
     setSending(true);
