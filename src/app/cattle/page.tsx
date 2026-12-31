@@ -8,7 +8,7 @@ import { Spinner } from "@/components/Spinner";
 import { AccessGate } from "@/components/AccessGate";
 import { TrendChart, type ChartRange } from "@/components/TrendChart";
 import { useApi } from "@/lib/useApi";
-import { FARM_TANKS, aggregateFarmQuality, ecmPerLitre, ecmTrend, rollingAverage } from "@/lib/milkQuality";
+import { FARM_BUYERS, ecmPerLitre, ecmTrend, volumeWeightedRolling, weightedQualityRows, type SaleLitres } from "@/lib/milkQuality";
 import type { Farm, CattleGroup, CattleSummary, MilkQualityEntry } from "@/lib/types";
 
 const ALL_FARMS_ID = "__all__";
@@ -31,16 +31,19 @@ function SummaryPanel({ farmId, label, slug }: { farmId: string | null; label: s
   const [metric, setMetric] = useState<MetricId>("litres");
   const [range, setRange] = useState<ChartRange>("1m");
 
-  const { data: qualityData } = useApi<{ entries: MilkQualityEntry[] }>("/api/milk-quality");
-  const qualityEntries = qualityData?.entries ?? [];
-  const qualityTanks = slug ? FARM_TANKS[slug] ?? [] : Object.values(FARM_TANKS).flat();
-  const qualityRows = useMemo(() => aggregateFarmQuality(qualityEntries, qualityTanks), [qualityEntries, qualityTanks]);
+  const { data: qualityData } = useApi<{ entries: MilkQualityEntry[]; saleLitres: SaleLitres[] }>("/api/milk-quality");
+  const qualityEntries = useMemo(() => qualityData?.entries ?? [], [qualityData]);
+  const saleLitres = useMemo(() => qualityData?.saleLitres ?? [], [qualityData]);
+  const qualityFarms = useMemo(() => (slug ? [slug] : Object.keys(FARM_BUYERS)), [slug]);
   // A single latest sample can be a one-off outlier (Clover only tests a
   // couple of times a week), so the stat tile and the ECM calc both use a
   // 14-day rolling average's most recent point instead of the raw last
   // reading — same smoothing as the Milk quality page's trend chart.
-  const butterfatTrend = useMemo(() => rollingAverage(qualityRows, "butterfatPct", 14), [qualityRows]);
-  const proteinTrend = useMemo(() => rollingAverage(qualityRows, "proteinPct", 14), [qualityRows]);
+  // Each buyer's tests weighted by the litres actually sent to it over the
+  // 14 days (see volumeWeightedRolling).
+  const butterfatTrend = useMemo(() => volumeWeightedRolling(qualityEntries, saleLitres, qualityFarms, "butterfatPct", 14), [qualityEntries, saleLitres, qualityFarms]);
+  const proteinTrend = useMemo(() => volumeWeightedRolling(qualityEntries, saleLitres, qualityFarms, "proteinPct", 14), [qualityEntries, saleLitres, qualityFarms]);
+  const qualityRows = useMemo(() => weightedQualityRows(butterfatTrend, proteinTrend), [butterfatTrend, proteinTrend]);
   const latestButterfat = butterfatTrend.length ? butterfatTrend[butterfatTrend.length - 1] : null;
   const latestProtein = proteinTrend.length ? proteinTrend[proteinTrend.length - 1] : null;
   const currentEcm =

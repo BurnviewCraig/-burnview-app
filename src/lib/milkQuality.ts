@@ -121,6 +121,81 @@ export function rollingAverage(rows: FarmQualityRow[], field: QualityMetricField
   return result;
 }
 
+// Which tanks' tests belong to which buyer, per farm. Burnview's Clover
+// tanks (1, 2) and its Creighton Cheese line (tank 5) are tested by
+// different labs and take very different volumes.
+export const FARM_BUYERS: Record<string, { tanks: number[]; buyer: RegExp }[]> = {
+  burnview: [
+    { tanks: [1, 2], buyer: /clover/i },
+    { tanks: [5], buyer: /cheese/i },
+  ],
+  everfair: [{ tanks: [3], buyer: /clover/i }],
+  stockton: [{ tanks: [4], buyer: /clover/i }],
+};
+
+export type SaleLitres = { farmSlug: string; date: string; takenBy: string | null; litres: number };
+
+// The 14-day figure the way the milk is actually paid for: for each buyer,
+// the plain average of its tests in the window, weighted by the litres
+// actually sent to that buyer over the same window (AFI's shipment export,
+// exact to the litre), not by how many test days each buyer happened to
+// have. E.g. 10 L to Clover at 2% and 3 L to the cheese factory at 5% comes
+// out at (2×10 + 5×3) / 13 = 2.7%, not 3.5%. A buyer with no test in the
+// window drops out (its fat isn't known); if no buyer has any litres
+// recorded, the buyers' averages are averaged plainly. One point per date
+// that has any test, like rollingAverage.
+export function volumeWeightedRolling(
+  entries: MilkQualityEntry[],
+  sales: SaleLitres[],
+  farmSlugs: string[],
+  field: QualityMetricField,
+  windowDays = 14,
+) {
+  const groups = farmSlugs.flatMap((slug) => (FARM_BUYERS[slug] ?? []).map((g) => ({ ...g, slug })));
+  const tests = groups.map((g) =>
+    entries
+      .filter((e) => g.tanks.includes(e.tankNumber) && e[field] != null)
+      .map((e) => ({ date: e.date.slice(0, 10), value: e[field] as number })),
+  );
+  const litres = groups.map((g) =>
+    sales.filter((s) => s.farmSlug === g.slug && g.buyer.test(s.takenBy ?? "")).map((s) => ({ date: s.date, litres: s.litres })),
+  );
+  const dates = [...new Set(tests.flat().map((t) => t.date))].sort();
+
+  return dates.map((date) => {
+    const start = addDays(date, -(windowDays - 1));
+    const parts: { avg: number; litres: number }[] = [];
+    groups.forEach((_, i) => {
+      const inWindow = tests[i].filter((t) => t.date >= start && t.date <= date);
+      if (!inWindow.length) return;
+      parts.push({
+        avg: average(inWindow.map((t) => t.value)),
+        litres: litres[i].filter((l) => l.date >= start && l.date <= date).reduce((s, l) => s + l.litres, 0),
+      });
+    });
+    const totalLitres = parts.reduce((s, p) => s + p.litres, 0);
+    const value = totalLitres > 0
+      ? parts.reduce((s, p) => s + p.avg * p.litres, 0) / totalLitres
+      : average(parts.map((p) => p.avg));
+    return { date, value: Math.round(value * 100) / 100 };
+  });
+}
+
+// ECM per litre needs butterfat and protein on the same dates: merges the
+// two weighted series into rows ecmTrend can forward-fill from.
+export function weightedQualityRows(fat: { date: string; value: number }[], protein: { date: string; value: number }[]) {
+  const byDate = new Map<string, { butterfatPct: number | null; proteinPct: number | null }>();
+  for (const p of fat) byDate.set(p.date, { butterfatPct: p.value, proteinPct: null });
+  for (const p of protein) byDate.set(p.date, { butterfatPct: byDate.get(p.date)?.butterfatPct ?? null, proteinPct: p.value });
+  return [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, v]) => {
+    const row = { date } as FarmQualityRow;
+    for (const f of QUALITY_METRIC_FIELDS) row[f] = null;
+    row.butterfatPct = v.butterfatPct;
+    row.proteinPct = v.proteinPct;
+    return row;
+  });
+}
+
 export function latestQualityValue(rows: FarmQualityRow[], field: QualityMetricField) {
   for (let i = rows.length - 1; i >= 0; i--) {
     const v = rows[i][field];
